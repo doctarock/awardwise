@@ -1,0 +1,14 @@
+{
+  "format": "awardwise.kb-content",
+  "formatVersion": 1,
+  "synthetic": true,
+  "instrument": { "type": "modern_award", "code": "SYN000101" },
+  "version": { "label": "SYNTHETIC invalid content", "effectiveFrom": "2026-07-01" },
+  "content": {
+    "clauses": [{ "key": "14", "heading": "Minimum rates", "body": "SYNTHETIC" }],
+    "classifications": [{ "key": "level-1", "title": "SYNTHETIC Level 1", "clauseKey": "99" }],
+    "payComponents": [
+      { "key": "min:level-1", "kind": "minimum_rate", "name": "SYNTHETIC", "classificationKey": "level-1", "rateBasis": "per_hour", "amount": 25.5, "clauseKey": "14" }
+    ]
+  }
+}

@@ -1,0 +1,1272 @@
+{
+ "ft-weekday-overtime": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-1",
+   "employmentType": "full_time"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "aacdb1690ac1f8ea3cc15a5fcc14d328a5fb82bd064efe4d6856ff78e110c670",
+  "lines": [
+   {
+    "amount": "190.00",
+    "clauseKey": "15",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-05",
+    "formula": "456 min ÷ 60 × 25 × 100% = 190…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "7.6",
+    "minutes": 456,
+    "percentage": "100",
+    "ruleId": null,
+    "shiftId": "s1",
+    "type": "ordinary"
+   },
+   {
+    "amount": "15.00",
+    "clauseKey": "26",
+    "componentClauseKey": "26",
+    "componentEffectiveFrom": null,
+    "componentKey": "ot:first-2",
+    "date": "2026-08-05",
+    "formula": "24 min ÷ 60 × 25 × 150% = 15…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "0.4",
+    "minutes": 24,
+    "percentage": "150",
+    "ruleId": "overtime",
+    "shiftId": "s1",
+    "type": "overtime"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "205.00",
+   "byType": {
+    "ordinary": "190.00",
+    "overtime": "15.00"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-08-05T17:30",
+    "overtimeAfterMinutes": 456,
+    "overtimeMinutes": 24,
+    "overtimeRule": "overtime",
+    "shiftId": "s1",
+    "start": "2026-08-05T09:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 30,
+    "workedMinutes": 480
+   },
+   {
+    "applies": "ordinary",
+    "candidates": [],
+    "date": "2026-08-05",
+    "from": "09:00",
+    "minutes": 180,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "12:00"
+   },
+   {
+    "applies": "ordinary",
+    "candidates": [],
+    "date": "2026-08-05",
+    "from": "12:30",
+    "minutes": 276,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "17:06"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-05",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ },
+ "casual-saturday-loading-included": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-1",
+   "employmentType": "casual"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "f91b9c1a0e91a553ee6131802280edfcd9a6499748eefec5b41bced7be361d10",
+  "lines": [
+   {
+    "amount": "150.00",
+    "clauseKey": "25",
+    "componentClauseKey": "25",
+    "componentEffectiveFrom": null,
+    "componentKey": "pen:casual-saturday",
+    "date": "2026-08-08",
+    "formula": "240 min ÷ 60 × 25 × 150% = 150…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "4",
+    "minutes": 240,
+    "percentage": "150",
+    "ruleId": "casual-saturday",
+    "shiftId": "s1",
+    "type": "penalty"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "150.00",
+   "byType": {
+    "penalty": "150.00"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-08-08T14:00",
+    "shiftId": "s1",
+    "start": "2026-08-08T10:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 0,
+    "workedMinutes": 240
+   },
+   {
+    "applies": "casual-saturday",
+    "candidates": [
+     "casual-saturday"
+    ],
+    "date": "2026-08-08",
+    "from": "10:00",
+    "minutes": 240,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "14:00"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-08",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ },
+ "casual-short-shift-minimum-engagement": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-1",
+   "employmentType": "casual"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "ec73c155f245f1c3189887517a8b19b327add2427b35755065759e679c7e6c8b",
+  "lines": [
+   {
+    "amount": "50.00",
+    "clauseKey": "15",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-04",
+    "formula": "120 min ÷ 60 × 25 × 100% = 50…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "2",
+    "minutes": 120,
+    "percentage": "100",
+    "ruleId": null,
+    "shiftId": "s1",
+    "type": "ordinary"
+   },
+   {
+    "amount": "12.50",
+    "clauseKey": "10",
+    "componentClauseKey": "10",
+    "componentEffectiveFrom": null,
+    "componentKey": "casual-loading",
+    "date": "2026-08-04",
+    "formula": "120 min ÷ 60 × 25 × 25% = 12.5…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "2",
+    "minutes": 120,
+    "percentage": "25",
+    "ruleId": "casual-loading",
+    "shiftId": "s1",
+    "type": "casual_loading"
+   },
+   {
+    "amount": "25.00",
+    "clauseKey": "20",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-04",
+    "formula": "60 min ÷ 60 × 25 × 100% = 25…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "1",
+    "minutes": 60,
+    "percentage": "100",
+    "ruleId": "casual-minimum",
+    "shiftId": "s1",
+    "type": "minimum_engagement"
+   },
+   {
+    "amount": "6.25",
+    "clauseKey": "10",
+    "componentClauseKey": "10",
+    "componentEffectiveFrom": null,
+    "componentKey": "casual-loading",
+    "date": "2026-08-04",
+    "formula": "60 min ÷ 60 × 25 × 25% = 6.25…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "1",
+    "minutes": 60,
+    "percentage": "25",
+    "ruleId": "casual-loading",
+    "shiftId": "s1",
+    "type": "casual_loading"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "93.75",
+   "byType": {
+    "casual_loading": "18.75",
+    "minimum_engagement": "25.00",
+    "ordinary": "50.00"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-08-04T12:00",
+    "shiftId": "s1",
+    "start": "2026-08-04T10:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 0,
+    "workedMinutes": 120
+   },
+   {
+    "applies": "ordinary",
+    "candidates": [],
+    "date": "2026-08-04",
+    "from": "10:00",
+    "minutes": 120,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "12:00"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-04",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   },
+   {
+    "date": "2026-08-04",
+    "minutes": 120,
+    "on": "ordinary",
+    "shiftId": "s1",
+    "step": "casual_loading"
+   },
+   {
+    "date": "2026-08-04",
+    "minutes": 60,
+    "on": "casual-minimum",
+    "shiftId": "s1",
+    "step": "casual_loading"
+   },
+   {
+    "minimumMinutes": 180,
+    "rule": "casual-minimum",
+    "shiftId": "s1",
+    "step": "minimum_engagement",
+    "topUpMinutes": 60,
+    "workedMinutes": 120
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ },
+ "ft-across-midnight-into-saturday": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-1",
+   "employmentType": "full_time"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "d8dff400d302e90e5a211b65c6e7e38e78787dd2d57c2fc586f76339be9a84ad",
+  "lines": [
+   {
+    "amount": "25.00",
+    "clauseKey": "15",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-07",
+    "formula": "60 min ÷ 60 × 25 × 100% = 25…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "1",
+    "minutes": 60,
+    "percentage": "100",
+    "ruleId": null,
+    "shiftId": "s1",
+    "type": "ordinary"
+   },
+   {
+    "amount": "137.50",
+    "clauseKey": "25",
+    "componentClauseKey": "25",
+    "componentEffectiveFrom": null,
+    "componentKey": "pen:evening",
+    "date": "2026-08-07",
+    "formula": "300 min ÷ 60 × 25 × 110% = 137.5…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "5",
+    "minutes": 300,
+    "percentage": "110",
+    "ruleId": "evening",
+    "shiftId": "s1",
+    "type": "penalty"
+   },
+   {
+    "amount": "50.00",
+    "clauseKey": "25",
+    "componentClauseKey": "25",
+    "componentEffectiveFrom": null,
+    "componentKey": "pen:saturday",
+    "date": "2026-08-08",
+    "formula": "96 min ÷ 60 × 25 × 125% = 50…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "1.6",
+    "minutes": 96,
+    "percentage": "125",
+    "ruleId": "saturday",
+    "shiftId": "s1",
+    "type": "penalty"
+   },
+   {
+    "amount": "15.00",
+    "clauseKey": "26",
+    "componentClauseKey": "26",
+    "componentEffectiveFrom": null,
+    "componentKey": "ot:first-2",
+    "date": "2026-08-07",
+    "formula": "24 min ÷ 60 × 25 × 150% = 15…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "0.4",
+    "minutes": 24,
+    "percentage": "150",
+    "ruleId": "overtime",
+    "shiftId": "s1",
+    "type": "overtime"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "227.50",
+   "byType": {
+    "ordinary": "25.00",
+    "overtime": "15.00",
+    "penalty": "187.50"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-08-08T02:00",
+    "overtimeAfterMinutes": 456,
+    "overtimeMinutes": 24,
+    "overtimeRule": "overtime",
+    "shiftId": "s1",
+    "start": "2026-08-07T18:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 0,
+    "workedMinutes": 480
+   },
+   {
+    "applies": "ordinary",
+    "candidates": [],
+    "date": "2026-08-07",
+    "from": "18:00",
+    "minutes": 60,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "19:00"
+   },
+   {
+    "applies": "evening",
+    "candidates": [
+     "evening"
+    ],
+    "date": "2026-08-07",
+    "from": "19:00",
+    "minutes": 300,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "24:00"
+   },
+   {
+    "applies": "saturday",
+    "candidates": [
+     "saturday"
+    ],
+    "date": "2026-08-08",
+    "from": "00:00",
+    "minutes": 96,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "01:36"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-07",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-08",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ },
+ "pt-public-holiday": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-1",
+   "employmentType": "part_time"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "775d085d6fc2926996297aebe6e623d5eba8b5e0ab127b1b5379829bacc379d2",
+  "lines": [
+   {
+    "amount": "250.00",
+    "clauseKey": "25",
+    "componentClauseKey": "25",
+    "componentEffectiveFrom": null,
+    "componentKey": "pen:public-holiday",
+    "date": "2026-12-07",
+    "formula": "240 min ÷ 60 × 25 × 250% = 250…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "4",
+    "minutes": 240,
+    "percentage": "250",
+    "ruleId": "public-holiday",
+    "shiftId": "s1",
+    "type": "penalty"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "250.00",
+   "byType": {
+    "penalty": "250.00"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-12-07T13:00",
+    "overtimeAfterMinutes": 456,
+    "overtimeMinutes": 0,
+    "overtimeRule": "overtime",
+    "shiftId": "s1",
+    "start": "2026-12-07T09:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 0,
+    "workedMinutes": 240
+   },
+   {
+    "applies": "public-holiday",
+    "candidates": [
+     "public-holiday"
+    ],
+    "date": "2026-12-07",
+    "from": "09:00",
+    "minutes": 240,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "13:00"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-12-07",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ },
+ "ft-public-holiday-on-a-saturday": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-1",
+   "employmentType": "full_time"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "05de4c3fb18205221ac98a5fc9d017aef12ade6bb3b99d8c69d3b090fc0f4bf6",
+  "lines": [
+   {
+    "amount": "250.00",
+    "clauseKey": "25",
+    "componentClauseKey": "25",
+    "componentEffectiveFrom": null,
+    "componentKey": "pen:public-holiday",
+    "date": "2026-08-08",
+    "formula": "240 min ÷ 60 × 25 × 250% = 250…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "4",
+    "minutes": 240,
+    "percentage": "250",
+    "ruleId": "public-holiday",
+    "shiftId": "s1",
+    "type": "penalty"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "250.00",
+   "byType": {
+    "penalty": "250.00"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-08-08T13:00",
+    "overtimeAfterMinutes": 456,
+    "overtimeMinutes": 0,
+    "overtimeRule": "overtime",
+    "shiftId": "s1",
+    "start": "2026-08-08T09:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 0,
+    "workedMinutes": 240
+   },
+   {
+    "applies": "public-holiday",
+    "candidates": [
+     "public-holiday",
+     "saturday"
+    ],
+    "date": "2026-08-08",
+    "from": "09:00",
+    "minutes": 240,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "13:00"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-08",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ },
+ "level-2-rate-rounding": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-2",
+   "employmentType": "full_time"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "c032a42e201a804849c2065b2d9a46f05d2c6b3ccff67ba0705db7db629765aa",
+  "lines": [
+   {
+    "amount": "35.09",
+    "clauseKey": "15",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-2",
+    "date": "2026-08-05",
+    "formula": "80 min ÷ 60 × 26.3158 × 100% = 35.0877333333…, rounded half_up to 2 places",
+    "hourlyRate": "26.3158",
+    "hours": "1.3333",
+    "minutes": 80,
+    "percentage": "100",
+    "ruleId": null,
+    "shiftId": "s1",
+    "type": "ordinary"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "35.09",
+   "byType": {
+    "ordinary": "35.09"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-08-05T10:20",
+    "overtimeAfterMinutes": 456,
+    "overtimeMinutes": 0,
+    "overtimeRule": "overtime",
+    "shiftId": "s1",
+    "start": "2026-08-05T09:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 0,
+    "workedMinutes": 80
+   },
+   {
+    "applies": "ordinary",
+    "candidates": [],
+    "date": "2026-08-05",
+    "from": "09:00",
+    "minutes": 80,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "10:20"
+   },
+   {
+    "amount": "1000",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-2",
+    "date": "2026-08-05",
+    "divisor": "38",
+    "hourlyRate": "26.3158",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ },
+ "allowances-over-a-week": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-1",
+   "employmentType": "full_time"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "3746ed989293791798dbb5f415db747a46a852f20e5b294b47be197e3a795fd4",
+  "lines": [
+   {
+    "amount": "100.00",
+    "clauseKey": "15",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-03",
+    "formula": "240 min ÷ 60 × 25 × 100% = 100…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "4",
+    "minutes": 240,
+    "percentage": "100",
+    "ruleId": null,
+    "shiftId": "mon",
+    "type": "ordinary"
+   },
+   {
+    "amount": "100.00",
+    "clauseKey": "15",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-04",
+    "formula": "240 min ÷ 60 × 25 × 100% = 100…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "4",
+    "minutes": 240,
+    "percentage": "100",
+    "ruleId": null,
+    "shiftId": "tue",
+    "type": "ordinary"
+   },
+   {
+    "amount": "31.00",
+    "basis": "per_occasion",
+    "clauseKey": "16",
+    "componentClauseKey": "16",
+    "componentEffectiveFrom": null,
+    "componentKey": "allow:meal",
+    "date": "2026-08-03",
+    "formula": "2 × 15.5 (per_occasion), rounded half_up to 2 places",
+    "quantity": "2",
+    "ruleId": "meal",
+    "shiftId": "mon",
+    "type": "allowance",
+    "unitAmount": "15.5"
+   },
+   {
+    "amount": "10.00",
+    "basis": "per_week",
+    "clauseKey": "16",
+    "componentClauseKey": "16",
+    "componentEffectiveFrom": null,
+    "componentKey": "allow:tool",
+    "date": "2026-08-03",
+    "formula": "1 × 10 (per_week), rounded half_up to 2 places",
+    "quantity": "1",
+    "ruleId": "tool",
+    "shiftId": null,
+    "type": "allowance",
+    "unitAmount": "10"
+   },
+   {
+    "amount": "3.00",
+    "basis": "per_day",
+    "clauseKey": "16",
+    "componentClauseKey": "16",
+    "componentEffectiveFrom": null,
+    "componentKey": "allow:first-aid",
+    "date": "2026-08-03",
+    "formula": "1 × 3 (per_day), rounded half_up to 2 places",
+    "quantity": "1",
+    "ruleId": "first-aid",
+    "shiftId": null,
+    "type": "allowance",
+    "unitAmount": "3"
+   },
+   {
+    "amount": "3.00",
+    "basis": "per_day",
+    "clauseKey": "16",
+    "componentClauseKey": "16",
+    "componentEffectiveFrom": null,
+    "componentKey": "allow:first-aid",
+    "date": "2026-08-04",
+    "formula": "1 × 3 (per_day), rounded half_up to 2 places",
+    "quantity": "1",
+    "ruleId": "first-aid",
+    "shiftId": null,
+    "type": "allowance",
+    "unitAmount": "3"
+   },
+   {
+    "amount": "2.00",
+    "basis": "per_hour",
+    "clauseKey": "16",
+    "componentClauseKey": "16",
+    "componentEffectiveFrom": null,
+    "componentKey": "allow:dust",
+    "date": "2026-08-04",
+    "formula": "4 × 0.5 (per_hour), rounded half_up to 2 places",
+    "quantity": "4",
+    "ruleId": "dust",
+    "shiftId": "tue",
+    "type": "allowance",
+    "unitAmount": "0.5"
+   },
+   {
+    "amount": "11.88",
+    "basis": "per_km",
+    "clauseKey": "16",
+    "componentClauseKey": "16",
+    "componentEffectiveFrom": null,
+    "componentKey": "allow:vehicle",
+    "date": "2026-08-04",
+    "formula": "12.5 × 0.95 (per_km), rounded half_up to 2 places",
+    "quantity": "12.5",
+    "ruleId": "vehicle",
+    "shiftId": "tue",
+    "type": "allowance",
+    "unitAmount": "0.95"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "260.88",
+   "byType": {
+    "allowance": "60.88",
+    "ordinary": "200.00"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-08-03T13:00",
+    "overtimeAfterMinutes": 456,
+    "overtimeMinutes": 0,
+    "overtimeRule": "overtime",
+    "shiftId": "mon",
+    "start": "2026-08-03T09:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 0,
+    "workedMinutes": 240
+   },
+   {
+    "applies": "ordinary",
+    "candidates": [],
+    "date": "2026-08-03",
+    "from": "09:00",
+    "minutes": 240,
+    "shiftId": "mon",
+    "step": "segment",
+    "to": "13:00"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-03",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   },
+   {
+    "end": "2026-08-04T13:00",
+    "overtimeAfterMinutes": 456,
+    "overtimeMinutes": 0,
+    "overtimeRule": "overtime",
+    "shiftId": "tue",
+    "start": "2026-08-04T09:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 0,
+    "workedMinutes": 240
+   },
+   {
+    "applies": "ordinary",
+    "candidates": [],
+    "date": "2026-08-04",
+    "from": "09:00",
+    "minutes": 240,
+    "shiftId": "tue",
+    "step": "segment",
+    "to": "13:00"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-04",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ },
+ "ft-two-overtime-tiers": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-1",
+   "employmentType": "full_time"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "33d7098597c9166846b27e9c9713cef775df684d15f5045a65dbcb68d88e0288",
+  "lines": [
+   {
+    "amount": "190.00",
+    "clauseKey": "15",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-05",
+    "formula": "456 min ÷ 60 × 25 × 100% = 190…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "7.6",
+    "minutes": 456,
+    "percentage": "100",
+    "ruleId": null,
+    "shiftId": "s1",
+    "type": "ordinary"
+   },
+   {
+    "amount": "75.00",
+    "clauseKey": "26",
+    "componentClauseKey": "26",
+    "componentEffectiveFrom": null,
+    "componentKey": "ot:first-2",
+    "date": "2026-08-05",
+    "formula": "120 min ÷ 60 × 25 × 150% = 75…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "2",
+    "minutes": 120,
+    "percentage": "150",
+    "ruleId": "overtime",
+    "shiftId": "s1",
+    "type": "overtime"
+   },
+   {
+    "amount": "45.00",
+    "clauseKey": "26",
+    "componentClauseKey": "26",
+    "componentEffectiveFrom": null,
+    "componentKey": "ot:after-2",
+    "date": "2026-08-05",
+    "formula": "54 min ÷ 60 × 25 × 200% = 45…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "0.9",
+    "minutes": 54,
+    "percentage": "200",
+    "ruleId": "overtime",
+    "shiftId": "s1",
+    "type": "overtime"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "310.00",
+   "byType": {
+    "ordinary": "190.00",
+    "overtime": "120.00"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-08-05T17:00",
+    "overtimeAfterMinutes": 456,
+    "overtimeMinutes": 174,
+    "overtimeRule": "overtime",
+    "shiftId": "s1",
+    "start": "2026-08-05T06:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 30,
+    "workedMinutes": 630
+   },
+   {
+    "applies": "ordinary",
+    "candidates": [],
+    "date": "2026-08-05",
+    "from": "06:00",
+    "minutes": 360,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "12:00"
+   },
+   {
+    "applies": "ordinary",
+    "candidates": [],
+    "date": "2026-08-05",
+    "from": "12:30",
+    "minutes": 96,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "14:06"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-05",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ },
+ "sunday-before-phased-change": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-1",
+   "employmentType": "full_time"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "ee9d94e5bc17acfe457671aa99027f66bda3dd2537e52b3e22bc97eb0112b164",
+  "lines": [
+   {
+    "amount": "150.00",
+    "clauseKey": "25",
+    "componentClauseKey": "25",
+    "componentEffectiveFrom": null,
+    "componentKey": "pen:sunday",
+    "date": "2026-08-09",
+    "formula": "240 min ÷ 60 × 25 × 150% = 150…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "4",
+    "minutes": 240,
+    "percentage": "150",
+    "ruleId": "sunday",
+    "shiftId": "s1",
+    "type": "penalty"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "150.00",
+   "byType": {
+    "penalty": "150.00"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-08-09T13:00",
+    "overtimeAfterMinutes": 456,
+    "overtimeMinutes": 0,
+    "overtimeRule": "overtime",
+    "shiftId": "s1",
+    "start": "2026-08-09T09:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 0,
+    "workedMinutes": 240
+   },
+   {
+    "applies": "sunday",
+    "candidates": [
+     "sunday"
+    ],
+    "date": "2026-08-09",
+    "from": "09:00",
+    "minutes": 240,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "13:00"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-08-09",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ },
+ "sunday-after-phased-change": {
+  "contentSha256": "bfeba6acc611de4ba93a49b944047960d292c2285da56ef02a691d830b4052f3",
+  "currency": "AUD",
+  "employee": {
+   "classificationKey": "level-1",
+   "employmentType": "full_time"
+  },
+  "engine": "awardwise-rules/1.2.0",
+  "inputSha256": "cd959b98824ca864d3cbfa551975e1e4309af9d7b33418f10d070d89bf8fc0a7",
+  "lines": [
+   {
+    "amount": "160.00",
+    "clauseKey": "25",
+    "componentClauseKey": "25",
+    "componentEffectiveFrom": "2026-12-01",
+    "componentKey": "pen:sunday",
+    "date": "2026-12-06",
+    "formula": "240 min ÷ 60 × 25 × 160% = 160…, rounded half_up to 2 places",
+    "hourlyRate": "25",
+    "hours": "4",
+    "minutes": 240,
+    "percentage": "160",
+    "ruleId": "sunday",
+    "shiftId": "s1",
+    "type": "penalty"
+   }
+  ],
+  "ruleSet": {
+   "definitionSha256": "e72b0222e19d2eaf9e2278e9f2448e907e7473ad7d4838906c29ecfe91effa83",
+   "id": "00000000-0000-4000-8000-00000000b001",
+   "label": "SYNTHETIC Widget rules v1"
+  },
+  "totals": {
+   "amount": "160.00",
+   "byType": {
+    "penalty": "160.00"
+   }
+  },
+  "trace": [
+   {
+    "end": "2026-12-06T13:00",
+    "overtimeAfterMinutes": 456,
+    "overtimeMinutes": 0,
+    "overtimeRule": "overtime",
+    "shiftId": "s1",
+    "start": "2026-12-06T09:00",
+    "step": "shift",
+    "unpaidBreakMinutes": 0,
+    "workedMinutes": 240
+   },
+   {
+    "applies": "sunday",
+    "candidates": [
+     "sunday"
+    ],
+    "date": "2026-12-06",
+    "from": "09:00",
+    "minutes": 240,
+    "shiftId": "s1",
+    "step": "segment",
+    "to": "13:00"
+   },
+   {
+    "amount": "950",
+    "basis": "per_week",
+    "componentClauseKey": "15",
+    "componentEffectiveFrom": null,
+    "componentKey": "min:level-1",
+    "date": "2026-12-06",
+    "divisor": "38",
+    "hourlyRate": "25",
+    "rounding": {
+     "mode": "half_up",
+     "places": 4
+    },
+    "step": "ordinary_rate"
+   }
+  ],
+  "version": {
+   "id": "00000000-0000-4000-8000-00000000a001",
+   "label": "SYNTHETIC Widget Award 2026"
+  }
+ }
+}

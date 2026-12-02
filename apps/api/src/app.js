@@ -1,0 +1,83 @@
+/**
+ * API application assembly. Builds the router from domain route modules and
+ * returns a node:http request handler. Kept separate from server.js so tests
+ * can construct the app with injected dependencies.
+ */
+import { readFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
+import { createHttpHandler } from '#platform/http/handler.js';
+import { createRateLimiter } from '#platform/http/rate-limit.js';
+import { createRouter } from '#platform/http/router.js';
+import { createStorage } from '#platform/storage.js';
+import { loadPermissionCatalog } from '#organisations/permissions.js';
+import { createRouteDefiner } from './routing.js';
+import { registerHealthRoutes } from './routes/health.js';
+import { registerIdentityRoutes } from './routes/identity.js';
+import { registerIngestRoutes } from './routes/ingest.js';
+import { registerKnowledgebaseRoutes } from './routes/knowledgebase.js';
+import { registerEmploymentRoutes } from './routes/employment.js';
+import { registerMetaRoutes } from './routes/meta.js';
+import { registerNotificationRoutes } from './routes/notifications.js';
+import { registerOrganisationRoutes } from './routes/organisations.js';
+import { registerWorkforceRoutes } from './routes/workforce.js';
+import { registerRuleRoutes } from './routes/rules.js';
+import { registerClassificationRoutes } from './routes/classification.js';
+import { registerInvestigationRoutes } from './routes/investigations.js';
+import { registerComplianceRoutes } from './routes/compliance.js';
+import { registerProgressionRoutes } from './routes/progression.js';
+
+const SITE_DIR = fileURLToPath(new URL('../../site/public/', import.meta.url));
+const ADMIN_DIR = fileURLToPath(new URL('../../admin/public/', import.meta.url));
+const ACCOUNT_DIR = fileURLToPath(new URL('../../account/public/', import.meta.url));
+const OPENAPI_PATH = fileURLToPath(new URL('../../../docs/api/openapi.json', import.meta.url));
+
+/**
+ * @param {{
+ *   config: object,
+ *   logger: object,
+ *   pool: import('pg').Pool,
+ *   expectedSchemaVersion: number,
+ *   version?: string,
+ *   storage?: ReturnType<typeof createStorage>,
+ * }} deps
+ */
+export async function createApp({ config, logger, pool, expectedSchemaVersion, version = '0.0.0', storage = createStorage(config) }) {
+  const router = createRouter();
+  const openapi = JSON.parse(await readFile(OPENAPI_PATH, 'utf8'));
+  const catalog = await loadPermissionCatalog(pool);
+  const services = { pool, expectedSchemaVersion, version, openapi };
+
+  // Infrastructure routes (no session, not tenant data).
+  registerHealthRoutes(router);
+  registerMetaRoutes(router);
+  for (const r of router.routes) r.options.auth = 'public';
+
+  const define = createRouteDefiner(router, { pool, config, catalog });
+  registerIdentityRoutes(define, { pool, config });
+  registerOrganisationRoutes(define);
+  registerWorkforceRoutes(define);
+  registerEmploymentRoutes(define, { pool, storage });
+  registerKnowledgebaseRoutes(define, { storage });
+  registerIngestRoutes(define);
+  registerNotificationRoutes(define);
+  registerRuleRoutes(define);
+  registerClassificationRoutes(define);
+  registerInvestigationRoutes(define);
+  registerComplianceRoutes(define);
+  registerProgressionRoutes(define);
+
+  const rateLimiter = createRateLimiter({ windowMs: config.RATE_LIMIT_WINDOW_MS, max: config.RATE_LIMIT_MAX });
+  const handler = createHttpHandler({
+    router,
+    logger,
+    config,
+    rateLimiter,
+    services,
+    staticRoots: [
+      { prefix: '/admin/', dir: ADMIN_DIR },
+      { prefix: '/account/', dir: ACCOUNT_DIR },
+      { prefix: '/', dir: SITE_DIR },
+    ],
+  });
+  return { handler, router, catalog, close: () => rateLimiter.stop() };
+}

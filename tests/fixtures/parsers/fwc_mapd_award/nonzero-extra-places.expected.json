@@ -1,0 +1,12 @@
+{
+  "parseError": {
+    "message": "The 2026 data cannot be read without guessing.",
+    "problems": [
+      {
+        "field": "penalties[3].rate",
+        "message": "\"250.00001\" is not a percentage with at most 4 (non-zero) decimal places"
+      }
+    ]
+  },
+  "parser": "fwc_mapd_award@1.1.0"
+}

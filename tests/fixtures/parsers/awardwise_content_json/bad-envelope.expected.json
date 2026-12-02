@@ -1,0 +1,36 @@
+{
+  "parseError": {
+    "message": "The document does not match the format.",
+    "problems": [
+      {
+        "field": "preparedBy",
+        "message": "is not a recognised field"
+      },
+      {
+        "field": "synthetic",
+        "message": "must be true or false"
+      },
+      {
+        "field": "instrument.type",
+        "message": "must be one of: modern_award, enterprise_agreement, legislation, regulation, determination, guidance, other_instrument"
+      },
+      {
+        "field": "instrument.code",
+        "message": "has an invalid format"
+      },
+      {
+        "field": "version.effectiveFrom",
+        "message": "must be a valid date (YYYY-MM-DD)"
+      },
+      {
+        "field": "version.commencementBasis",
+        "message": "must be one of: on_date, first_full_pay_period_on_or_after"
+      },
+      {
+        "field": "content",
+        "message": "must be an object"
+      }
+    ]
+  },
+  "parser": "awardwise_content_json@1.0.0"
+}

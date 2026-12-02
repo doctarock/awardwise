@@ -1,0 +1,70 @@
+{
+  "_note": "SYNTHETIC. A made-up award and rule set for testing the rules engine. Not real legal data: every clause, rate, percentage and threshold is invented.",
+  "version": { "id": "00000000-0000-4000-8000-00000000a001", "label": "SYNTHETIC Widget Award 2026", "effectiveFrom": "2026-07-01", "effectiveTo": null },
+  "ruleSet": { "id": "00000000-0000-4000-8000-00000000b001", "label": "SYNTHETIC Widget rules v1", "effectiveFrom": "2026-07-01", "effectiveTo": null },
+  "content": {
+    "clauses": [
+      { "clause_key": "10", "heading": "Casual employment" },
+      { "clause_key": "15", "heading": "Minimum rates" },
+      { "clause_key": "16", "heading": "Allowances" },
+      { "clause_key": "20", "heading": "Minimum engagement" },
+      { "clause_key": "25", "heading": "Penalty rates" },
+      { "clause_key": "26", "heading": "Overtime" }
+    ],
+    "classifications": [
+      { "classification_key": "level-1", "title": "SYNTHETIC Level 1" },
+      { "classification_key": "level-2", "title": "SYNTHETIC Level 2" }
+    ],
+    "payComponents": [
+      { "component_key": "min:level-1", "kind": "minimum_rate", "classification_key": "level-1", "rate_basis": "per_week", "amount": "950.0000", "percentage": null, "effective_from": null, "effective_to": null, "clause_key": "15", "conditions_text": null },
+      { "component_key": "min:level-2", "kind": "minimum_rate", "classification_key": "level-2", "rate_basis": "per_week", "amount": "1000.0000", "percentage": null, "effective_from": null, "effective_to": null, "clause_key": "15", "conditions_text": null },
+      { "component_key": "casual-loading", "kind": "loading", "classification_key": null, "rate_basis": "percentage_of_rate", "amount": null, "percentage": "25.0000", "effective_from": null, "effective_to": null, "clause_key": "10", "conditions_text": null },
+      { "component_key": "pen:evening", "kind": "penalty", "classification_key": null, "rate_basis": "percentage_of_rate", "amount": null, "percentage": "110.0000", "effective_from": null, "effective_to": null, "clause_key": "25", "conditions_text": null },
+      { "component_key": "pen:saturday", "kind": "penalty", "classification_key": null, "rate_basis": "percentage_of_rate", "amount": null, "percentage": "125.0000", "effective_from": null, "effective_to": null, "clause_key": "25", "conditions_text": null },
+      { "component_key": "pen:sunday", "kind": "penalty", "classification_key": null, "rate_basis": "percentage_of_rate", "amount": null, "percentage": "150.0000", "effective_from": null, "effective_to": null, "clause_key": "25", "conditions_text": null },
+      { "component_key": "pen:sunday", "kind": "penalty", "classification_key": null, "rate_basis": "percentage_of_rate", "amount": null, "percentage": "160.0000", "effective_from": "2026-12-01", "effective_to": null, "clause_key": "25", "conditions_text": null },
+      { "component_key": "pen:public-holiday", "kind": "penalty", "classification_key": null, "rate_basis": "percentage_of_rate", "amount": null, "percentage": "250.0000", "effective_from": null, "effective_to": null, "clause_key": "25", "conditions_text": null },
+      { "component_key": "pen:casual-saturday", "kind": "penalty", "classification_key": null, "rate_basis": "percentage_of_rate", "amount": null, "percentage": "150.0000", "effective_from": null, "effective_to": null, "clause_key": "25", "conditions_text": null },
+      { "component_key": "pen:casual-sunday", "kind": "penalty", "classification_key": null, "rate_basis": "percentage_of_rate", "amount": null, "percentage": "175.0000", "effective_from": null, "effective_to": null, "clause_key": "25", "conditions_text": null },
+      { "component_key": "ot:first-2", "kind": "overtime", "classification_key": null, "rate_basis": "percentage_of_rate", "amount": null, "percentage": "150.0000", "effective_from": null, "effective_to": null, "clause_key": "26", "conditions_text": null },
+      { "component_key": "ot:after-2", "kind": "overtime", "classification_key": null, "rate_basis": "percentage_of_rate", "amount": null, "percentage": "200.0000", "effective_from": null, "effective_to": null, "clause_key": "26", "conditions_text": null },
+      { "component_key": "allow:meal", "kind": "expense_allowance", "classification_key": null, "rate_basis": "per_occasion", "amount": "15.5000", "percentage": null, "effective_from": null, "effective_to": null, "clause_key": "16", "conditions_text": null },
+      { "component_key": "allow:tool", "kind": "expense_allowance", "classification_key": null, "rate_basis": "per_week", "amount": "10.0000", "percentage": null, "effective_from": null, "effective_to": null, "clause_key": "16", "conditions_text": null },
+      { "component_key": "allow:first-aid", "kind": "wage_allowance", "classification_key": null, "rate_basis": "per_day", "amount": "3.0000", "percentage": null, "effective_from": null, "effective_to": null, "clause_key": "16", "conditions_text": null },
+      { "component_key": "allow:dust", "kind": "wage_allowance", "classification_key": null, "rate_basis": "per_hour", "amount": "0.5000", "percentage": null, "effective_from": null, "effective_to": null, "clause_key": "16", "conditions_text": null },
+      { "component_key": "allow:vehicle", "kind": "expense_allowance", "classification_key": null, "rate_basis": "per_km", "amount": "0.9500", "percentage": null, "effective_from": null, "effective_to": null, "clause_key": "16", "conditions_text": null },
+      { "component_key": "allow:laundry", "kind": "expense_allowance", "classification_key": null, "rate_basis": "as_stated", "amount": "1.2500", "percentage": null, "effective_from": null, "effective_to": null, "clause_key": "16", "conditions_text": "Payment: per uniform laundered or per day, whichever applies" },
+      { "component_key": "allow:future", "kind": "expense_allowance", "classification_key": null, "rate_basis": "per_occasion", "amount": "5.0000", "percentage": null, "effective_from": "2027-01-01", "effective_to": null, "clause_key": "16", "conditions_text": null }
+    ]
+  },
+  "definition": {
+    "format": "awardwise.rules/1",
+    "weekStartsOn": "mon",
+    "ordinaryRate": { "basis": "per_week", "divisor": "38", "rounding": { "places": 4, "mode": "half_up" } },
+    "lineRounding": { "places": 2, "mode": "half_up" },
+    "casualLoading": { "id": "casual-loading", "clauseKey": "10", "componentKey": "casual-loading", "employmentTypes": ["casual"] },
+    "penalties": [
+      { "id": "evening", "clauseKey": "25", "componentKey": "pen:evening", "employmentTypes": ["full_time", "part_time"], "days": ["mon", "tue", "wed", "thu", "fri"], "from": "19:00", "to": "24:00", "priority": 10, "casualLoading": "additional" },
+      { "id": "saturday", "clauseKey": "25", "componentKey": "pen:saturday", "employmentTypes": ["full_time", "part_time"], "days": ["sat"], "from": "00:00", "to": "24:00", "priority": 20, "casualLoading": "additional" },
+      { "id": "sunday", "clauseKey": "25", "componentKey": "pen:sunday", "employmentTypes": ["full_time", "part_time"], "days": ["sun"], "from": "00:00", "to": "24:00", "priority": 30, "casualLoading": "additional" },
+      { "id": "casual-saturday", "clauseKey": "25", "componentKey": "pen:casual-saturday", "employmentTypes": ["casual"], "days": ["sat"], "from": "00:00", "to": "24:00", "priority": 21, "casualLoading": "included" },
+      { "id": "casual-sunday", "clauseKey": "25", "componentKey": "pen:casual-sunday", "employmentTypes": ["casual"], "days": ["sun"], "from": "00:00", "to": "24:00", "priority": 31, "casualLoading": "included" },
+      { "id": "public-holiday", "clauseKey": "25", "componentKey": "pen:public-holiday", "employmentTypes": ["full_time", "part_time", "casual"], "days": ["public_holiday"], "from": "00:00", "to": "24:00", "priority": 100, "casualLoading": "included" }
+    ],
+    "overtime": [
+      { "id": "overtime", "clauseKey": "26", "employmentTypes": ["full_time", "part_time"], "afterDailyHours": "7.6", "tiers": [{ "firstHours": "2", "componentKey": "ot:first-2" }, { "componentKey": "ot:after-2" }], "casualLoading": "included" }
+    ],
+    "minimumEngagement": [
+      { "id": "casual-minimum", "clauseKey": "20", "employmentTypes": ["casual"], "hours": "3", "casualLoading": "additional" }
+    ],
+    "allowances": [
+      { "id": "meal", "clauseKey": "16", "componentKey": "allow:meal", "claim": "meal" },
+      { "id": "tool", "clauseKey": "16", "componentKey": "allow:tool", "claim": "tool" },
+      { "id": "first-aid", "clauseKey": "16", "componentKey": "allow:first-aid", "claim": "first_aid" },
+      { "id": "dust", "clauseKey": "16", "componentKey": "allow:dust", "claim": "dust" },
+      { "id": "vehicle", "clauseKey": "16", "componentKey": "allow:vehicle", "claim": "vehicle" },
+      { "id": "laundry", "clauseKey": "16", "componentKey": "allow:laundry", "claim": "laundry" },
+      { "id": "future", "clauseKey": "16", "componentKey": "allow:future", "claim": "future" }
+    ]
+  }
+}

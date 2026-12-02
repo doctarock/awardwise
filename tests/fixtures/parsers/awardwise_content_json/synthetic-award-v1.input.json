@@ -1,0 +1,40 @@
+{
+  "format": "awardwise.kb-content",
+  "formatVersion": 1,
+  "synthetic": true,
+  "instrument": { "type": "modern_award", "code": "SYN000100", "title": "SYNTHETIC Test Award 2026 (not a real award)" },
+  "version": {
+    "label": "SYNTHETIC consolidation 1",
+    "effectiveFrom": "2026-07-01",
+    "commencementBasis": "first_full_pay_period_on_or_after",
+    "publishedOn": "2026-06-15"
+  },
+  "content": {
+    "clauses": [
+      { "key": "1", "heading": "Title", "body": "This is the SYNTHETIC Test Award. It is test data and not a real industrial instrument." },
+      { "key": "3", "heading": "Definitions", "body": "In this SYNTHETIC award, test employer means an organisation that exists only in tests." },
+      { "key": "14", "heading": "Minimum rates", "body": "SYNTHETIC: the minimum rates are set out in clause 14.1." },
+      { "key": "14.1", "parentKey": "14", "heading": "Weekly and hourly rates", "body": "A SYNTHETIC employer must pay at least the SYNTHETIC rates in this clause. See clause 15 for allowances.", "sourceLocation": "page 9" },
+      { "key": "15", "heading": "Allowances", "body": "SYNTHETIC meal allowance text." },
+      { "key": "16", "heading": "Casual loading", "body": "SYNTHETIC casual loading text." }
+    ],
+    "definitions": [
+      { "term": "test employer", "definition": "An organisation that exists only in tests.", "clauseKey": "3" }
+    ],
+    "crossReferences": [
+      { "fromClauseKey": "14.1", "toClauseKey": "15", "referenceText": "See clause 15" }
+    ],
+    "classifications": [
+      { "key": "level-1", "title": "SYNTHETIC Level 1", "stream": "SYNTHETIC stream", "levelOrdinal": 1, "clauseKey": "14.1" },
+      { "key": "level-2", "title": "SYNTHETIC Level 2", "stream": "SYNTHETIC stream", "levelOrdinal": 2, "clauseKey": "14.1" },
+      { "key": "level-3", "title": "SYNTHETIC Level 3", "stream": "SYNTHETIC stream", "levelOrdinal": 3, "clauseKey": "14.1" }
+    ],
+    "payComponents": [
+      { "key": "min:level-1:hourly", "kind": "minimum_rate", "name": "SYNTHETIC Level 1 hourly", "classificationKey": "level-1", "rateBasis": "per_hour", "amount": "25.00", "clauseKey": "14.1" },
+      { "key": "min:level-2:hourly", "kind": "minimum_rate", "name": "SYNTHETIC Level 2 hourly", "classificationKey": "level-2", "rateBasis": "per_hour", "amount": "26.10", "clauseKey": "14.1" },
+      { "key": "min:level-3:hourly", "kind": "minimum_rate", "name": "SYNTHETIC Level 3 hourly", "classificationKey": "level-3", "rateBasis": "per_hour", "amount": "27.30", "clauseKey": "14.1" },
+      { "key": "loading:casual", "kind": "loading", "name": "SYNTHETIC casual loading", "employmentTypes": ["casual"], "rateBasis": "percentage_of_rate", "percentage": "25", "clauseKey": "16" },
+      { "key": "allowance:meal", "kind": "expense_allowance", "name": "SYNTHETIC meal allowance", "rateBasis": "per_occasion", "amount": "15.50", "conditionsText": "SYNTHETIC: when working more than one hour of overtime.", "clauseKey": "15" }
+    ]
+  }
+}

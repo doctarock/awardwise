@@ -1,0 +1,4 @@
+{
+  "format": "something-else",
+  "rates": [{ "level": 1, "hourly": 25 }]
+}

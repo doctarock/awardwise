@@ -1,0 +1,82 @@
+# Local development environment.
+#
+#   docker compose up -d postgres         database only (run api/worker on the host)
+#   docker compose up --build             full stack: postgres, migrate, api, worker
+#
+# Credentials here are development defaults and must never be used elsewhere.
+name: awardwise
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: awardwise_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-awardwise_owner_dev}
+      POSTGRES_DB: awardwise
+      AWARDWISE_APP_PASSWORD: ${AWARDWISE_APP_PASSWORD:-awardwise_app_dev}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U awardwise_owner -d awardwise"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: .
+    command: ["node", "scripts/migrate.js", "up"]
+    environment: &app-env
+      NODE_ENV: development
+      LOG_LEVEL: info
+      DATABASE_URL: postgres://awardwise_app:${AWARDWISE_APP_PASSWORD:-awardwise_app_dev}@postgres:5432/awardwise
+      MIGRATION_DATABASE_URL: postgres://awardwise_owner:${POSTGRES_PASSWORD:-awardwise_owner_dev}@postgres:5432/awardwise
+      DATABASE_SSL: disable
+      PUBLIC_BASE_URL: http://localhost:3000
+      # Source ingestion: hosts feeds may retrieve from (none by default).
+      INGEST_ALLOWED_HOSTS: ${INGEST_ALLOWED_HOSTS:-}
+      # FWC MAPD API key: pass through from the shell; never commit it.
+      FWC_MAPD_SUBSCRIPTION_KEY: ${FWC_MAPD_SUBSCRIPTION_KEY:-}
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: .
+    command: ["node", "apps/api/src/server.js"]
+    environment:
+      <<: *app-env
+      MIGRATION_DATABASE_URL: ""
+    ports:
+      - "127.0.0.1:${API_PORT:-3000}:3000"
+    volumes:
+      - storage:/app/var/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  worker:
+    build: .
+    command: ["node", "apps/worker/src/worker.js"]
+    healthcheck:
+      disable: true
+    environment:
+      <<: *app-env
+      MIGRATION_DATABASE_URL: ""
+    # The worker preserves retrieved documents, so it shares the API's storage.
+    volumes:
+      - storage:/app/var/storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  storage:

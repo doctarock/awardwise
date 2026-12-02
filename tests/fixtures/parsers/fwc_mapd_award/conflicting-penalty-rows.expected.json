@@ -1,0 +1,12 @@
+{
+  "parseError": {
+    "message": "The 2026 data cannot be read without guessing.",
+    "problems": [
+      {
+        "field": "penalties[4]",
+        "message": "conflicts with penalties[1]: same penalty 2, base rate BR112026 and date, different values"
+      }
+    ]
+  },
+  "parser": "fwc_mapd_award@1.1.0"
+}

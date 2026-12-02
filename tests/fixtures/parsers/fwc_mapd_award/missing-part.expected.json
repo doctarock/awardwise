@@ -1,0 +1,12 @@
+{
+  "parseError": {
+    "message": "The bundle is incomplete.",
+    "problems": [
+      {
+        "field": "parts",
+        "message": "the penalties part is missing"
+      }
+    ]
+  },
+  "parser": "fwc_mapd_award@1.1.0"
+}

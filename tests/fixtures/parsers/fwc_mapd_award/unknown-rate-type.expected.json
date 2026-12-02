@@ -1,0 +1,12 @@
+{
+  "parseError": {
+    "message": "The 2026 data cannot be read without guessing.",
+    "problems": [
+      {
+        "field": "pay-rates[2].base_rate_type",
+        "message": "\"Fortnightly\" is not a recognised rate type"
+      }
+    ]
+  },
+  "parser": "fwc_mapd_award@1.1.0"
+}

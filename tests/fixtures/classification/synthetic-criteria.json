@@ -1,0 +1,33 @@
+{
+  "_note": "SYNTHETIC classification criteria and content for tests. Not real award data.",
+  "content": {
+    "clauses": [{ "clause_key": "14" }, { "clause_key": "14.1" }, { "clause_key": "14.2" }, { "clause_key": "14.3" }, { "clause_key": "15" }],
+    "classifications": [
+      { "classification_key": "level-1", "title": "SYNTHETIC Level 1", "level_ordinal": 1 },
+      { "classification_key": "level-2", "title": "SYNTHETIC Level 2", "level_ordinal": 2 },
+      { "classification_key": "level-3", "title": "SYNTHETIC Level 3", "level_ordinal": 3 },
+      { "classification_key": "level-4", "title": "SYNTHETIC Level 4", "level_ordinal": 4 }
+    ]
+  },
+  "classification": {
+    "duties": [
+      { "code": "pack", "description": "SYNTHETIC: packs finished widgets", "clauseKey": "14.1" },
+      { "code": "operate-machine", "description": "SYNTHETIC: operates a widget press", "clauseKey": "14.2" },
+      { "code": "inspect", "description": "SYNTHETIC: inspects widgets for defects", "clauseKey": "14.2" },
+      { "code": "supervise", "description": "SYNTHETIC: supervises other employees", "clauseKey": "14.3" }
+    ],
+    "qualifications": [
+      { "code": "cert-ii", "description": "SYNTHETIC Certificate II in Widget Making" },
+      { "code": "cert-iii", "description": "SYNTHETIC Certificate III in Widget Making" }
+    ],
+    "criteria": [
+      { "classificationKey": "level-1", "clauseKey": "14.1", "requirements": [{ "id": "packs", "type": "duties", "anyOf": ["pack"] }] },
+      { "classificationKey": "level-2", "clauseKey": "14.2", "requirements": [
+        { "id": "machine-or-inspection", "type": "duties", "anyOf": ["operate-machine", "inspect"] },
+        { "id": "certificate", "type": "qualification", "anyOf": ["cert-ii", "cert-iii"] }] },
+      { "classificationKey": "level-3", "clauseKey": "14.3", "requirements": [
+        { "id": "operates-and-supervises", "type": "duties", "allOf": ["operate-machine", "supervise"] },
+        { "id": "experience", "type": "experience", "minMonths": 12, "clauseKey": "14.3" }] }
+    ]
+  }
+}

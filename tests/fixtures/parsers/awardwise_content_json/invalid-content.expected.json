@@ -1,0 +1,17 @@
+{
+  "contentIssues": [
+    {
+      "code": "content_invalid",
+      "field": "content.classifications[0].clauseKey",
+      "message": "cites clause 99, which is not in this version",
+      "severity": "error"
+    },
+    {
+      "code": "content_invalid",
+      "field": "content.payComponents[0].amount",
+      "message": "must be a decimal string with up to 4 decimal places, e.g. \"24.9500\"",
+      "severity": "error"
+    }
+  ],
+  "parser": "awardwise_content_json@1.0.0"
+}

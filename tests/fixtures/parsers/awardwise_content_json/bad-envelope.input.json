@@ -1,0 +1,9 @@
+{
+  "format": "awardwise.kb-content",
+  "formatVersion": 1,
+  "synthetic": "yes",
+  "preparedBy": "SYNTHETIC",
+  "instrument": { "type": "award", "code": "SYN 100" },
+  "version": { "effectiveFrom": "2026-02-30", "effectiveTo": "2025-01-01", "commencementBasis": "sometime" },
+  "content": []
+}

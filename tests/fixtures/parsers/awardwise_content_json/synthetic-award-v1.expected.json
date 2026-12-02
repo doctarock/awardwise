@@ -1,0 +1,211 @@
+{
+  "output": {
+    "content": {
+      "classifications": [
+        {
+          "classification_key": "level-1",
+          "clause_key": "14.1",
+          "description": null,
+          "external_ids": {},
+          "level_ordinal": 1,
+          "stream": "SYNTHETIC stream",
+          "title": "SYNTHETIC Level 1"
+        },
+        {
+          "classification_key": "level-2",
+          "clause_key": "14.1",
+          "description": null,
+          "external_ids": {},
+          "level_ordinal": 2,
+          "stream": "SYNTHETIC stream",
+          "title": "SYNTHETIC Level 2"
+        },
+        {
+          "classification_key": "level-3",
+          "clause_key": "14.1",
+          "description": null,
+          "external_ids": {},
+          "level_ordinal": 3,
+          "stream": "SYNTHETIC stream",
+          "title": "SYNTHETIC Level 3"
+        }
+      ],
+      "clauses": [
+        {
+          "body": "This is the SYNTHETIC Test Award. It is test data and not a real industrial instrument.",
+          "clause_key": "1",
+          "heading": "Title",
+          "ordinal": 0,
+          "parent_key": null,
+          "source_location": null,
+          "text_status": "verbatim"
+        },
+        {
+          "body": "In this SYNTHETIC award, test employer means an organisation that exists only in tests.",
+          "clause_key": "3",
+          "heading": "Definitions",
+          "ordinal": 1,
+          "parent_key": null,
+          "source_location": null,
+          "text_status": "verbatim"
+        },
+        {
+          "body": "SYNTHETIC: the minimum rates are set out in clause 14.1.",
+          "clause_key": "14",
+          "heading": "Minimum rates",
+          "ordinal": 2,
+          "parent_key": null,
+          "source_location": null,
+          "text_status": "verbatim"
+        },
+        {
+          "body": "A SYNTHETIC employer must pay at least the SYNTHETIC rates in this clause. See clause 15 for allowances.",
+          "clause_key": "14.1",
+          "heading": "Weekly and hourly rates",
+          "ordinal": 3,
+          "parent_key": "14",
+          "source_location": "page 9",
+          "text_status": "verbatim"
+        },
+        {
+          "body": "SYNTHETIC meal allowance text.",
+          "clause_key": "15",
+          "heading": "Allowances",
+          "ordinal": 4,
+          "parent_key": null,
+          "source_location": null,
+          "text_status": "verbatim"
+        },
+        {
+          "body": "SYNTHETIC casual loading text.",
+          "clause_key": "16",
+          "heading": "Casual loading",
+          "ordinal": 5,
+          "parent_key": null,
+          "source_location": null,
+          "text_status": "verbatim"
+        }
+      ],
+      "crossReferences": [
+        {
+          "from_clause_key": "14.1",
+          "reference_text": "See clause 15",
+          "to_clause_key": "15",
+          "to_instrument_id": null
+        }
+      ],
+      "definitions": [
+        {
+          "clause_key": "3",
+          "definition": "An organisation that exists only in tests.",
+          "term": "test employer"
+        }
+      ],
+      "payComponents": [
+        {
+          "amount": "25.00",
+          "classification_key": "level-1",
+          "clause_key": "14.1",
+          "component_key": "min:level-1:hourly",
+          "conditions": {},
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {},
+          "kind": "minimum_rate",
+          "name": "SYNTHETIC Level 1 hourly",
+          "percentage": null,
+          "rate_basis": "per_hour",
+          "source_document_id": null
+        },
+        {
+          "amount": "26.10",
+          "classification_key": "level-2",
+          "clause_key": "14.1",
+          "component_key": "min:level-2:hourly",
+          "conditions": {},
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {},
+          "kind": "minimum_rate",
+          "name": "SYNTHETIC Level 2 hourly",
+          "percentage": null,
+          "rate_basis": "per_hour",
+          "source_document_id": null
+        },
+        {
+          "amount": "27.30",
+          "classification_key": "level-3",
+          "clause_key": "14.1",
+          "component_key": "min:level-3:hourly",
+          "conditions": {},
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {},
+          "kind": "minimum_rate",
+          "name": "SYNTHETIC Level 3 hourly",
+          "percentage": null,
+          "rate_basis": "per_hour",
+          "source_document_id": null
+        },
+        {
+          "amount": null,
+          "classification_key": null,
+          "clause_key": "16",
+          "component_key": "loading:casual",
+          "conditions": {},
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": [
+            "casual"
+          ],
+          "external_ids": {},
+          "kind": "loading",
+          "name": "SYNTHETIC casual loading",
+          "percentage": "25",
+          "rate_basis": "percentage_of_rate",
+          "source_document_id": null
+        },
+        {
+          "amount": "15.50",
+          "classification_key": null,
+          "clause_key": "15",
+          "component_key": "allowance:meal",
+          "conditions": {},
+          "conditions_text": "SYNTHETIC: when working more than one hour of overtime.",
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {},
+          "kind": "expense_allowance",
+          "name": "SYNTHETIC meal allowance",
+          "percentage": null,
+          "rate_basis": "per_occasion",
+          "source_document_id": null
+        }
+      ]
+    },
+    "declaredSynthetic": true,
+    "instrument": {
+      "code": "SYN000100",
+      "title": "SYNTHETIC Test Award 2026 (not a real award)",
+      "type": "modern_award"
+    },
+    "version": {
+      "commencedOn": null,
+      "commencementBasis": "first_full_pay_period_on_or_after",
+      "effectiveFrom": "2026-07-01",
+      "effectiveTo": null,
+      "label": "SYNTHETIC consolidation 1",
+      "publishedOn": "2026-06-15",
+      "title": null
+    }
+  },
+  "parser": "awardwise_content_json@1.0.0"
+}

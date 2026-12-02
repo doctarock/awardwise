@@ -1,0 +1,466 @@
+{
+  "output": {
+    "content": {
+      "classifications": [
+        {
+          "classification_key": "fwc-10",
+          "clause_key": "A.1",
+          "description": null,
+          "external_ids": {
+            "fwc_classification_fixed_id": "10",
+            "fwc_operative_from": "2026-07-01"
+          },
+          "level_ordinal": null,
+          "stream": "Group A",
+          "title": "(Adult employees engaged in one of the following classifications)"
+        },
+        {
+          "classification_key": "fwc-11",
+          "clause_key": "A.1",
+          "description": null,
+          "external_ids": {
+            "fwc_classification_fixed_id": "11",
+            "fwc_operative_from": "2026-07-01"
+          },
+          "level_ordinal": 1,
+          "stream": "Group A",
+          "title": "SYNTHETIC Level 1"
+        },
+        {
+          "classification_key": "fwc-12",
+          "clause_key": "A.1",
+          "description": null,
+          "external_ids": {
+            "fwc_classification_fixed_id": "12",
+            "fwc_operative_from": "2026-07-01"
+          },
+          "level_ordinal": 2,
+          "stream": "Group A",
+          "title": "SYNTHETIC Level 2"
+        },
+        {
+          "classification_key": "fwc-13",
+          "clause_key": "fwc-clause-502",
+          "description": null,
+          "external_ids": {
+            "fwc_classification_fixed_id": "13",
+            "fwc_operative_from": "2026-07-01"
+          },
+          "level_ordinal": 1,
+          "stream": null,
+          "title": "SYNTHETIC Junior Level 1"
+        }
+      ],
+      "clauses": [
+        {
+          "body": null,
+          "clause_key": "A.1",
+          "heading": "Minimum rates",
+          "ordinal": 0,
+          "parent_key": null,
+          "source_location": "clause A.1",
+          "text_status": "not_captured"
+        },
+        {
+          "body": null,
+          "clause_key": "fwc-clause-502",
+          "heading": "Junior rates",
+          "ordinal": 1,
+          "parent_key": null,
+          "source_location": "clause A.1*_Formatted",
+          "text_status": "not_captured"
+        },
+        {
+          "body": null,
+          "clause_key": "B.1(a)",
+          "heading": null,
+          "ordinal": 2,
+          "parent_key": null,
+          "source_location": "clause B.1(a)",
+          "text_status": "not_captured"
+        },
+        {
+          "body": null,
+          "clause_key": "B.2",
+          "heading": null,
+          "ordinal": 3,
+          "parent_key": null,
+          "source_location": "clause B.2",
+          "text_status": "not_captured"
+        },
+        {
+          "body": null,
+          "clause_key": "fwc-clause-701",
+          "heading": "SYNTHETIC Full-time adult employees—penalty rates",
+          "ordinal": 4,
+          "parent_key": null,
+          "source_location": "MAPD clause_fixed_id 701",
+          "text_status": "not_captured"
+        }
+      ],
+      "crossReferences": [],
+      "definitions": [],
+      "payComponents": [
+        {
+          "amount": "1000.50",
+          "classification_key": "fwc-11",
+          "clause_key": "A.1",
+          "component_key": "fwc:pay-rate:11:base",
+          "conditions": {
+            "fwc_employee_rate_type_code": "AD",
+            "fwc_rate": "base"
+          },
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_base_pay_rate_id": "BR112026",
+            "fwc_classification_fixed_id": "11",
+            "fwc_operative_from": "2026-07-01"
+          },
+          "kind": "minimum_rate",
+          "name": "SYNTHETIC Level 1 (base rate)",
+          "percentage": null,
+          "rate_basis": "per_week",
+          "source_document_id": null
+        },
+        {
+          "amount": "26.33",
+          "classification_key": "fwc-11",
+          "clause_key": "A.1",
+          "component_key": "fwc:pay-rate:11:calculated",
+          "conditions": {
+            "fwc_employee_rate_type_code": "AD",
+            "fwc_rate": "calculated"
+          },
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_calculated_pay_rate_id": "CR112026",
+            "fwc_classification_fixed_id": "11",
+            "fwc_operative_from": "2026-07-01"
+          },
+          "kind": "minimum_rate",
+          "name": "SYNTHETIC Level 1 (calculated rate)",
+          "percentage": null,
+          "rate_basis": "per_hour",
+          "source_document_id": null
+        },
+        {
+          "amount": "1100.00",
+          "classification_key": "fwc-12",
+          "clause_key": "A.1",
+          "component_key": "fwc:pay-rate:12:base",
+          "conditions": {
+            "fwc_employee_rate_type_code": "AD",
+            "fwc_rate": "base"
+          },
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_base_pay_rate_id": "BR122026",
+            "fwc_classification_fixed_id": "12",
+            "fwc_operative_from": "2026-07-01"
+          },
+          "kind": "minimum_rate",
+          "name": "SYNTHETIC Level 2 (base rate)",
+          "percentage": null,
+          "rate_basis": "per_week",
+          "source_document_id": null
+        },
+        {
+          "amount": "28.9474",
+          "classification_key": "fwc-12",
+          "clause_key": "A.1",
+          "component_key": "fwc:pay-rate:12:calculated",
+          "conditions": {
+            "fwc_employee_rate_type_code": "AD",
+            "fwc_rate": "calculated"
+          },
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_calculated_pay_rate_id": "CR122026",
+            "fwc_classification_fixed_id": "12",
+            "fwc_operative_from": "2026-07-01"
+          },
+          "kind": "minimum_rate",
+          "name": "SYNTHETIC Level 2 (calculated rate)",
+          "percentage": null,
+          "rate_basis": "per_hour",
+          "source_document_id": null
+        },
+        {
+          "amount": "500.25",
+          "classification_key": "fwc-13",
+          "clause_key": "fwc-clause-502",
+          "component_key": "fwc:pay-rate:13:base",
+          "conditions": {
+            "fwc_employee_rate_type_code": "JN",
+            "fwc_rate": "base"
+          },
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_base_pay_rate_id": "BR132026",
+            "fwc_classification_fixed_id": "13",
+            "fwc_operative_from": "2026-07-01"
+          },
+          "kind": "minimum_rate",
+          "name": "SYNTHETIC Junior Level 1 (base rate)",
+          "percentage": null,
+          "rate_basis": "per_week",
+          "source_document_id": null
+        },
+        {
+          "amount": "30.10",
+          "classification_key": null,
+          "clause_key": "B.1(a)",
+          "component_key": "fwc:wage-allowance:1",
+          "conditions": {
+            "fwc_base_pay_rate_id": "BR112026",
+            "fwc_is_all_purpose": true,
+            "fwc_rate": "0.50",
+            "fwc_rate_unit": "Percent"
+          },
+          "conditions_text": "Payment: per week",
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_operative_from": "2026-07-01",
+            "fwc_wage_allowance_fixed_id": "1"
+          },
+          "kind": "wage_allowance",
+          "name": "SYNTHETIC Leading hand allowance",
+          "percentage": null,
+          "rate_basis": "per_week",
+          "source_document_id": null
+        },
+        {
+          "amount": "1.05",
+          "classification_key": null,
+          "clause_key": "B.1(a)",
+          "component_key": "fwc:wage-allowance:2",
+          "conditions": {
+            "fwc_base_pay_rate_id": "BR112026",
+            "fwc_is_all_purpose": false,
+            "fwc_rate": "0.50",
+            "fwc_rate_unit": "Percent"
+          },
+          "conditions_text": "Where an employee works in a SYNTHETIC dusty place\nPayment: per hour",
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_operative_from": "2026-07-01",
+            "fwc_wage_allowance_fixed_id": "2"
+          },
+          "kind": "wage_allowance",
+          "name": "SYNTHETIC Dust allowance",
+          "percentage": null,
+          "rate_basis": "per_hour",
+          "source_document_id": null
+        },
+        {
+          "amount": "5.00",
+          "classification_key": null,
+          "clause_key": "B.1(a)",
+          "component_key": "fwc:wage-allowance:3",
+          "conditions": {
+            "fwc_base_pay_rate_id": "BR112026",
+            "fwc_is_all_purpose": false,
+            "fwc_rate": "0.50",
+            "fwc_rate_unit": "Percent"
+          },
+          "conditions_text": "Payment: per day or shift",
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_operative_from": "2026-07-01",
+            "fwc_wage_allowance_fixed_id": "3"
+          },
+          "kind": "wage_allowance",
+          "name": "SYNTHETIC First aid allowance",
+          "percentage": null,
+          "rate_basis": "as_stated",
+          "source_document_id": null
+        },
+        {
+          "amount": "13.50",
+          "classification_key": null,
+          "clause_key": "B.2",
+          "component_key": "fwc:expense-allowance:1",
+          "conditions": {
+            "fwc_cpi_quarter_last_adjusted": "March Quarter",
+            "fwc_is_all_purpose": false,
+            "fwc_last_adjusted_year": "2024"
+          },
+          "conditions_text": "Payment: per week",
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_expense_allowance_fixed_id": "1",
+            "fwc_operative_from": "2024-07-01"
+          },
+          "kind": "expense_allowance",
+          "name": "SYNTHETIC Tool allowance",
+          "percentage": null,
+          "rate_basis": "per_week",
+          "source_document_id": null
+        },
+        {
+          "amount": "20.10",
+          "classification_key": null,
+          "clause_key": "B.2",
+          "component_key": "fwc:expense-allowance:2",
+          "conditions": {
+            "fwc_cpi_quarter_last_adjusted": "March Quarter",
+            "fwc_is_all_purpose": false,
+            "fwc_last_adjusted_year": "2025"
+          },
+          "conditions_text": "Payment: for each meal",
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_expense_allowance_fixed_id": "2",
+            "fwc_operative_from": "2026-07-01"
+          },
+          "kind": "expense_allowance",
+          "name": "SYNTHETIC Meal allowance",
+          "percentage": null,
+          "rate_basis": "as_stated",
+          "source_document_id": null
+        },
+        {
+          "amount": null,
+          "classification_key": "fwc-11",
+          "clause_key": "fwc-clause-701",
+          "component_key": "fwc:penalty:1:br112026",
+          "conditions": {
+            "fwc_base_pay_rate_id": "BR112026",
+            "fwc_calculated_includes_all_purpose": false,
+            "fwc_calculated_value": "32.9125",
+            "fwc_classification_level": "1",
+            "fwc_employee_rate_type_code": "AD"
+          },
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_operative_from": "2026-07-01",
+            "fwc_penalty_fixed_id": "1"
+          },
+          "kind": "penalty",
+          "name": "SYNTHETIC Full-time adult employees—penalty rates — Saturday",
+          "percentage": "125",
+          "rate_basis": "percentage_of_rate",
+          "source_document_id": null
+        },
+        {
+          "amount": null,
+          "classification_key": "fwc-11",
+          "clause_key": "fwc-clause-701",
+          "component_key": "fwc:penalty:2:br112026",
+          "conditions": {
+            "fwc_base_pay_rate_id": "BR112026",
+            "fwc_calculated_includes_all_purpose": false,
+            "fwc_calculated_value": "39.495",
+            "fwc_classification_level": "1",
+            "fwc_employee_rate_type_code": "AD"
+          },
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_operative_from": "2026-07-01",
+            "fwc_penalty_fixed_id": "2"
+          },
+          "kind": "penalty",
+          "name": "SYNTHETIC Full-time adult employees—penalty rates — Sunday",
+          "percentage": "150",
+          "rate_basis": "percentage_of_rate",
+          "source_document_id": null
+        },
+        {
+          "amount": null,
+          "classification_key": "fwc-11",
+          "clause_key": "fwc-clause-701",
+          "component_key": "fwc:penalty:3:br112026",
+          "conditions": {
+            "fwc_base_pay_rate_id": "BR112026",
+            "fwc_calculated_includes_all_purpose": false,
+            "fwc_calculated_value": "46.0775",
+            "fwc_classification_level": "1",
+            "fwc_employee_rate_type_code": "AD"
+          },
+          "conditions_text": null,
+          "effective_from": "2026-12-01",
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_operative_from": "2026-12-01",
+            "fwc_penalty_fixed_id": "3"
+          },
+          "kind": "penalty",
+          "name": "SYNTHETIC Full-time adult employees—penalty rates — Sunday",
+          "percentage": "175",
+          "rate_basis": "percentage_of_rate",
+          "source_document_id": null
+        },
+        {
+          "amount": null,
+          "classification_key": null,
+          "clause_key": "fwc-clause-701",
+          "component_key": "fwc:penalty:4:none",
+          "conditions": {
+            "fwc_calculated_includes_all_purpose": false
+          },
+          "conditions_text": null,
+          "effective_from": null,
+          "effective_to": null,
+          "employment_types": null,
+          "external_ids": {
+            "fwc_operative_from": "2026-07-01",
+            "fwc_penalty_fixed_id": "4"
+          },
+          "kind": "penalty",
+          "name": "SYNTHETIC Full-time adult employees—penalty rates — Public holiday",
+          "percentage": "250",
+          "rate_basis": "percentage_of_rate",
+          "source_document_id": null
+        }
+      ]
+    },
+    "declaredSynthetic": true,
+    "instrument": {
+      "code": "SYN000001",
+      "title": "SYNTHETIC Widget Industry Award 2020",
+      "type": "modern_award"
+    },
+    "version": {
+      "commencedOn": null,
+      "commencementBasis": null,
+      "effectiveFrom": "2026-07-01",
+      "effectiveTo": null,
+      "label": "FWC MAPD 2026",
+      "publishedOn": null,
+      "title": null
+    }
+  },
+  "parser": "fwc_mapd_award@1.1.0"
+}

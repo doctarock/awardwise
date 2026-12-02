@@ -1,0 +1,36 @@
+{
+  "format": "awardwise.kb-content",
+  "formatVersion": 1,
+  "synthetic": true,
+  "instrument": { "type": "modern_award", "code": "SYN000500", "title": "SYNTHETIC Base Rules Award (not a real award)" },
+  "version": { "label": "SYNTHETIC base rules 1", "effectiveFrom": "2026-07-01", "commencementBasis": "on_date", "publishedOn": "2026-06-15" },
+  "content": {
+    "clauses": [
+      { "key": "1", "heading": "Title", "body": "This is the SYNTHETIC Base Rules Award. It is test data and not a real industrial instrument." },
+      { "key": "14.1", "heading": "Minimum rates", "body": "SYNTHETIC minimum rates." },
+      { "key": "15", "heading": "Allowances", "body": "SYNTHETIC allowances." },
+      { "key": "20", "heading": "Penalty rates", "body": "SYNTHETIC ordinary and penalty rates." },
+      { "key": "21", "heading": "Shiftwork", "body": "SYNTHETIC shiftwork rates." }
+    ],
+    "classifications": [
+      { "key": "level-1", "title": "SYNTHETIC Level 1", "stream": "SYNTHETIC stream", "levelOrdinal": 1, "clauseKey": "14.1" },
+      { "key": "level-2", "title": "SYNTHETIC Level 2", "stream": "SYNTHETIC stream", "levelOrdinal": 2, "clauseKey": "14.1" },
+      { "key": "level-3", "title": "SYNTHETIC Level 3", "stream": "SYNTHETIC stream", "levelOrdinal": 3, "clauseKey": "14.1" }
+    ],
+    "payComponents": [
+      { "key": "min:level-1:hourly", "kind": "minimum_rate", "name": "SYNTHETIC Level 1 hourly", "classificationKey": "level-1", "rateBasis": "per_hour", "amount": "30.00", "clauseKey": "14.1" },
+      { "key": "min:level-2:hourly", "kind": "minimum_rate", "name": "SYNTHETIC Level 2 hourly", "classificationKey": "level-2", "rateBasis": "per_hour", "amount": "32.00", "clauseKey": "14.1" },
+      { "key": "min:level-3:weekly", "kind": "minimum_rate", "name": "SYNTHETIC Level 3 weekly", "classificationKey": "level-3", "rateBasis": "per_week", "amount": "1300.00", "clauseKey": "14.1" },
+      { "key": "fwc:penalty:1:br1", "kind": "penalty", "name": "Full-time and part-time SYNTHETIC employees—ordinary and penalty rates — Sunday", "classificationKey": "level-1", "rateBasis": "percentage_of_rate", "percentage": "200", "clauseKey": "20" },
+      { "key": "fwc:penalty:1:br2", "kind": "penalty", "name": "Full-time and part-time SYNTHETIC employees—ordinary and penalty rates — Sunday", "classificationKey": "level-2", "rateBasis": "percentage_of_rate", "percentage": "175", "clauseKey": "20" },
+      { "key": "fwc:penalty:2:br1", "kind": "penalty", "name": "Full-time and part-time SYNTHETIC employees—ordinary and penalty rates — Public holiday", "classificationKey": "level-1", "rateBasis": "percentage_of_rate", "percentage": "250", "clauseKey": "20" },
+      { "key": "fwc:penalty:2:br2", "kind": "penalty", "name": "Full-time and part-time SYNTHETIC employees—ordinary and penalty rates — Public holiday", "classificationKey": "level-2", "rateBasis": "percentage_of_rate", "percentage": "250", "clauseKey": "20" },
+      { "key": "fwc:penalty:3:br1", "kind": "penalty", "name": "Full-time and part-time SYNTHETIC employees—ordinary and penalty rates — Saturday - First 4 hours", "classificationKey": "level-1", "rateBasis": "percentage_of_rate", "percentage": "150", "clauseKey": "20" },
+      { "key": "fwc:penalty:4:br1", "kind": "penalty", "name": "Full-time and part-time SYNTHETIC employees—shiftwork—Monday to Friday — Afternoon shift", "classificationKey": "level-1", "rateBasis": "percentage_of_rate", "percentage": "115", "clauseKey": "21" },
+      { "key": "fwc:penalty:5:br1", "kind": "penalty", "name": "Casual SYNTHETIC employees—ordinary and penalty rates — Ordinary hours", "classificationKey": "level-1", "rateBasis": "percentage_of_rate", "percentage": "100", "clauseKey": "20" },
+      { "key": "fwc:penalty:6:br1", "kind": "penalty", "name": "Full-time and part-time SYNTHETIC employees—ordinary and penalty rates — Ordinary hours", "classificationKey": "level-1", "rateBasis": "percentage_of_rate", "percentage": "100", "clauseKey": "20" },
+      { "key": "fwc:expense-allowance:1", "kind": "expense_allowance", "name": "SYNTHETIC meal allowance", "rateBasis": "per_occasion", "amount": "15.50", "clauseKey": "15" },
+      { "key": "fwc:wage-allowance:2", "kind": "wage_allowance", "name": "SYNTHETIC tool allowance", "rateBasis": "as_stated", "amount": "9.00", "conditionsText": "SYNTHETIC: payable for each day or shift worked", "clauseKey": "15" }
+    ]
+  }
+}

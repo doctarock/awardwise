@@ -1,0 +1,12 @@
+{
+  "parseError": {
+    "message": "The 2026 data cannot be read without guessing.",
+    "problems": [
+      {
+        "field": "pay-rates[4].classification_fixed_id",
+        "message": "refers to classification 99, which is not in 2026"
+      }
+    ]
+  },
+  "parser": "fwc_mapd_award@1.1.0"
+}

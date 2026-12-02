@@ -1,0 +1,12 @@
+{
+  "parseError": {
+    "message": "The document is not in the awardwise.kb-content format.",
+    "problems": [
+      {
+        "field": "format",
+        "message": "must be \"awardwise.kb-content\""
+      }
+    ]
+  },
+  "parser": "awardwise_content_json@1.0.0"
+}

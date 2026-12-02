@@ -1,0 +1,592 @@
+# AwardWise build status
+
+_Last updated: 2026-11-30 (OpenAI-compatible AI provider, provider settings and product-owner decisions, ADR-0025)_
+
+## Milestones
+
+### ✅ Milestone 001 — Foundation
+Config validation, redacting JSON logger, `node:http` pipeline, health/readiness, forward-only checksummed migrations, unprivileged app role, Postgres job queue and transactional outbox, worker, Docker, OpenAPI, ADRs 0001–0006.
+
+### ✅ Milestone 002 — Database and tenancy
+Global identity separate from employer records, sessions and authentication (ADR-0008), organisations, memberships, roles and permissions, workplaces, employee records, employments, audit events and row history, RLS on every domain table with a pinned SECURITY DEFINER allow-list (ADR-0007), declarative route protection.
+
+### ✅ Milestone 003 — Knowledgebase
+* **Official source investigation** (recorded in [external-dependencies.md](docs/architecture/external-dependencies.md)):
+  * The FWC MAPD API exists. Its data is CC BY 4.0, subject to terms that bar redistributing the API itself and require indemnifying the FWC on re-supply. Access needs registration.
+  * FWC website and award text licensing is still under review by the FWC.
+  * FWO pay guides are CC BY-NC (non-commercial).
+* **Migration `0003_knowledgebase`:**
+  * Source registry with licence, terms and synthetic flag.
+  * Append-only, content-addressed source documents.
+  * Instruments with stable identity, and effective-dated instrument versions with commencement basis.
+  * Clauses (database-computed content hash; `not_captured` status), definitions, cross-references, classifications, and pay components (decimal amounts or percentages, optional sub-ranges, clause citation required).
+  * Staff roles (`identity.platform_admins`).
+* **Integrity enforced in the database (ADR-0009):**
+  * Content is editable only in draft; published versions are immutable (including for the schema owner).
+  * Lifecycle draft → in_review → published → superseded / withdrawn.
+  * Publisher role and four eyes required for publication.
+  * Exclusion constraint against overlapping versions.
+  * Withdrawal is terminal and preserves content.
+* **Historical queries:** `kb.version_as_at(instrument, date, known_at)` (bitemporal) and `kb.pay_components_as_at`.
+* **Object storage abstraction** with a filesystem driver: content-addressed, idempotent, refuses to overwrite.
+* **API:**
+  * User routes: instruments, version history, as-at, version content, compare, source document metadata and content (sandboxed CSP).
+  * Staff routes under `/api/v1/admin`: sources, document upload (dedupe, type allowlist, PDF signature check), instruments, draft versions, content replacement (strict validation, decimal-string money), submit, return, publish, withdraw, platform audit log.
+  * The admin API is invisible (404) to non-staff.
+* **Admin console** (`/admin/`, vanilla JS, strict CSP, no `innerHTML`): sources and documents, instruments, versions, side-by-side original source and extracted content, version comparison, JSON content import, workflow actions, audit log.
+* **CLI:** `npm run platform-admin -- grant|revoke|list` (owner credentials, audited).
+* `KB_ALLOW_SYNTHETIC` must be false in production (enforced at startup).
+
+### ✅ Milestone 004 — Source ingestion
+**Done (everything that does not need external access):**
+* **Migration `0004_ingestion`:**
+  * `ingest.feeds`, `ingest.runs`, `ingest.retrievals` (append-only request log) and `ingest.changes` (review queue).
+  * A feed can only be enabled once its source's terms of use have been reviewed (trigger).
+* **System actor (ADR-0010):**
+  * The worker writes as the NOLOGIN role `awardwise_ingest`. It is assumable by the app role but **not inherited** (PG16 `INHERIT FALSE`).
+  * Its privileges are pinned: no tenant, identity, audit or knowledgebase-content access. It inserts documents only for sources with a feed.
+* **Retrieval** (`packages/ingest`):
+  * Conditional requests (ETag / Last-Modified → 304).
+  * SHA-256 dedupe (same bytes → no new document; a revert reuses the earlier document).
+  * Content-addressed preservation in `kb.source_documents`.
+  * Bounded size, time and redirects; media-type allow-list with PDF and JSON checks.
+  * Honest User-Agent.
+* **Outbound request policy:**
+  * https only (http only with a dev flag that production rejects).
+  * Exact host allow-list `INGEST_ALLOWED_HOSTS`, empty by default.
+  * No credentials in URLs; every redirect re-checked.
+* **Failure handling:**
+  * Network, 408/425/429 and 5xx failures are retried, honouring `Retry-After` (the job queue now supports `retryAfterMs`).
+  * Other 4xx, policy, type and size failures are permanent.
+  * Every attempt is logged.
+  * Concurrent checks of one feed are refused, and abandoned runs are closed.
+  * Re-running a succeeded job does nothing.
+* **Change detection:**
+  * Initial, content or format-only (canonical JSON). Line statistics with a short sample.
+  * An `ingest.change_detected` outbox event is emitted for each change.
+  * Staff acknowledge or dismiss changes; review is one-way and the reviewer is stamped by the database.
+* **Scheduling:** the worker runtime gained periodic tasks. Due feeds are enqueued exactly once (SKIP LOCKED plus an idempotency key).
+* **Connectors:**
+  * `http_document`.
+  * `fwc_mapd`: header key from `FWC_MAPD_SUBSCRIPTION_KEY`, never stored or logged, no redirects. Follows the API's paging (verified live 2026-11-25) and preserves the pages as one document, with one retrieval per page.
+* **Staff API** under `/api/v1/admin/ingest`:
+  * Connectors, feeds (create, update, enable, disable), check now, runs with retrievals, the change queue with acknowledge and dismiss.
+  * New staff permissions `ingest.read`, `ingest.review` and `ingest.manage`.
+  * Audited, documented in OpenAPI (53 paths, v0.4.0).
+* **Admin console:** Ingestion overview (review queue, feeds, new feed), feed page, run page (every request), change page (previous and new document side by side).
+* Shared document rules moved to `packages/knowledgebase/src/documents.js`. Staff uploads now also reject invalid JSON.
+
+**First real source (2026-11-25):** the key was issued. `GET /api/v1/awards` was verified against the portal's documentation and live (see [integrations/fair-work-commission](integrations/fair-work-commission/README.md)). `scripts/mapd-live-check.js` harvested it through the connector: 2 pages, 156 awards, one preserved document, and a repeat run `unchanged`. The key was found in no table and no stored file. The feed (`fwc-mapd-awards`) is **disabled**, so nothing is scheduled until the product owner decides.
+
+**Not done:**
+* The six per-award MAPD operations (award, classifications, pay rates, wage and expense allowances, penalties) were documented and verified live the same day. The sample award's penalties were harvested in full: 41 pages, 2.1 MB. The MAPD "Documentation Guide" (rate type codes) has not been seen.
+* fwc.gov.au award documents still lack confirmed reuse terms and a sanctioned retrieval method.
+* MAPD rate limits and historical coverage are unknown.
+
+### ✅ Milestone 005 — Extraction and validation (live MA000001 extracted and published, unreviewed)
+Started ahead of order while 004 waits for external access. Decisions in [ADR-0011](docs/decisions/0011-extraction-and-validation.md).
+
+**Done:**
+* **Migration `0005_extraction`:**
+  * `ingest.extractions` with a database-enforced lifecycle (`ingest.guard_extraction`): pending → failed | quarantined | ready; quarantined → ready (release with a note) | rejected; ready → proposed | rejected.
+  * Only the ingest role records a result, and only once. Decisions need a staff user context and are stamped. A proposal must cite a draft of the same document.
+  * `ingest.feeds.parser`: a feed can name a parser to run on every detected change.
+  * The ingest role now reads instruments and, through RLS, **published** versions and content only (never drafts). It still writes no knowledgebase content.
+* **Parser registry** (`packages/ingest/src/parsers`): pure, deterministic, named and versioned. Every extraction records the parser version.
+  * First parser: `awardwise_content_json` 1.0.0, which reads AwardWise's own `awardwise.kb-content` format (not an official source format).
+  * **Regression fixtures** in `tests/fixtures/parsers` (SYNTHETIC) pin exact outputs, parse errors and content problems.
+* **Extraction jobs** (worker, ingest role):
+  * `ingest.extract`, requested by staff for any preserved document.
+  * `ingest.extract_change`, subscribed to `ingest.change_detected`.
+  * Stored bytes are verified against their SHA-256 before parsing.
+  * Document problems (unreadable format, invalid content, missing or corrupt bytes) are recorded as failed and not retried. Infrastructure errors are retried.
+  * An `ingest.extraction_completed` outbox event is emitted.
+* **Validation** (`packages/ingest/src/validation.js`, pure): issues of severity error, quarantine or warning.
+  * The same rules as a staff import and as draft submission.
+  * Synthetic mismatch; unknown or revoked instrument; start date not after the latest published version; zero minimum rates; rates falling with level (warning).
+  * Against the published version in effect on the start date: decreases, increases above `INGEST_RATE_REVIEW_PERCENT` (default 10), removed components or classifications, redefined components.
+  * Exact decimal arithmetic (BigInt fixed point).
+* **Comparison and change class:** initial, identical, rate_only or structural, with a list of exact rate changes. Extracted and stored content compare equal (same 4-place decimals, same clause hash as the database).
+* **Draft proposal:** a ready extraction becomes a DRAFT version (provenance: extraction, parser version, output hash, document hash) only when a staff member with `kb.edit` asks. It is refused if the published knowledgebase changed since validation. Publication stays four-eyes.
+* **Co-signed automatic publication of rate-only increases** ([ADR-0012](docs/decisions/0012-co-signed-automatic-publication.md), migration `0006_publication_policies`; design chosen by the product owner):
+  * `kb.publication_policies` for one instrument and one feed: a band (≤ the review threshold) and at most 366 days. One publisher creates a policy and a **different publisher approves it** (enforced by the database). Terms are immutable; any staff member can revoke (final). Approving a renewal replaces the active policy.
+  * `kb.auto_publish()` is a SECURITY DEFINER function owned by the NOLOGIN role `awardwise_autopublish`, which nobody can assume. Only the worker may call it. It **re-verifies in SQL** that nothing but rates changed, that no rate fell and every increase is within the band, that the document was retrieved by the feed (never a staff upload), that there are no issues (even warnings), and that a published open-ended version precedes it. Only then does it publish and supersede the previous version.
+  * The first version of an instrument is always published by people.
+  * Every automatic publication records the policy (with its creator and approver), the extraction, the parser version and the document hash, plus a system audit event and a `kb.version_auto_published` outbox event. Refusals are recorded on the extraction with their reasons.
+  * Console: a policies section on instrument pages (create, approve with confirmation, revoke), the decision on extraction pages, and an "auto published" note on version pages.
+* **Staff API** under `/api/v1/admin/ingest`: parsers, extractions (list, request, get, output, diff, release, reject, propose). Audited. Policies under `/api/v1/admin/publication-policies`. OpenAPI v0.6.0, 64 paths.
+* **Admin console:**
+  * Extraction page: issues by severity, rate-change table, full comparison, original document beside the extracted output, release/reject/propose.
+  * "Extractions awaiting a decision" on the Ingestion page; **Extract** on source documents; parser setting on feeds; a provenance link on version pages.
+
+**First official-format parser (2026-11-25, [ADR-0015](docs/decisions/0015-mapd-award-bundles-and-parser.md), migration `0010_mapd_award_bundles`):**
+* **Connector `fwc_mapd_award`:** one feed per award retrieves the six MAPD operations, each paged. Requests are paced by `MAPD_REQUEST_INTERVAL_MS` (default 1000 ms). Every page is logged with its hash, and the six are preserved as one bundle containing the API's exact bytes.
+* **Parser `fwc_mapd_award` 1.0.0:** drafts the latest published year.
+  * Numbers are read as their exact text.
+  * Phased changes and carry-overs are dated.
+  * Allowances whose payment wording is not a structured basis get the new basis **`as_stated`**: the wording is required, and the amount is never applied automatically.
+  * Penalties are a percentage of the base rate (verified from the data).
+  * Rate type codes are kept, not interpreted. Anything unrecognised fails the parse with the field named.
+* **Dry run on real data** (local, no API calls): the preserved MA000001 award, classifications, pay rates and allowances, with an empty penalties part because penalties could not be retrieved. Result: 161 classifications, 266 minimum rates and 23 allowances (12 `as_stated`). No content errors. Three warnings: two group-heading classifications without rates, and clause text not captured. One malformed MAPD clause number (`B.2.1*_Formatted`) fell back to `fwc-clause-22929`.
+* **Tests:**
+  * 4 SYNTHETIC regression cases in the verified layout;
+  * an end-to-end feed → bundle → extraction test against a local stand-in, including pacing;
+  * connector, content and database checks for `as_stated`;
+  * 7 mutation checks, all caught.
+* The admin console shows `as_stated` amounts as "(as stated)". Connectors carry a label. OpenAPI is at v0.9.0.
+
+**Live run (2026-11-26):**
+* **Access:** the API accepted the key again; one `limit=1` request returned 200.
+* **The harvest:** `fwc-mapd-award-ma000001` took **132 requests**, all 200, at 1 per second (22 s of network time), and preserved a 6.9 MB bundle. Penalties alone are 93 pages.
+* **A request cap:** `MAPD_MAX_REQUESTS_PER_CHECK` (default 150) stops a check before the roughly 160 requests after which the key was blocked. It fails clearly and stores nothing (tested).
+* **Real data made the parser refuse twice, as designed.** It now handles both exactly (version **1.1.0**):
+  * Percentages such as `"330.0000000000"`: extra decimal places are accepted only when all zeros (exact); `"250.00001"` is still refused.
+  * A `penalty_fixed_id` is a penalty *definition* with one row per base pay rate. Components are now keyed per penalty and base rate. In MA000001 there are 1,524 such pairs, 16 pairs of rows identical even in their version stamp (merged), and no conflicting rows; a conflict would be refused, naming the rows.
+  * Both behaviours have SYNTHETIC regression cases.
+* **The extraction** (requested as the dev "Demo Owner" editor) is **ready**:
+  * 161 classifications and 1,813 components (266 minimum rates, 23 allowances of which 12 are `as_stated`, and 1,524 penalties, all linked to a classification); 48 clauses (text not captured);
+  * effective 2026-07-01; no errors.
+  * Warnings: the instrument MA000001 does not exist yet; two group-heading classifications have no rate; clause text is not captured; and "rate lower than a lower level", because MAPD's level numbers restart in each classification group, so this is a review hint.
+
+**Unreviewed publication (ADR-0022, 2026-11-26).** The product owner decided review must not block. Officially retrieved data is now published at once, flagged **unreviewed**, and a publisher reviews it afterwards:
+* `kb.auto_publish()` takes every ready or quarantined extraction of an automatically retrieved document, creates the instrument when it is missing, and publishes. Under an active co-signed policy a qualifying rate-only increase is published as reviewed (ADR-0012). Staff uploads still need four eyes.
+* The commencement basis may stay unknown while unreviewed (MAPD does not state it); the reviewer sets it.
+* `POST /admin/versions/:id/review` (publishers only, stamped by the database, final). It is the only change a published version accepts besides supersession and withdrawal.
+* The flag is shown live on version pages, calculations, compliance assessments, classification and progression (`kbReviewStatus`), and in staff notifications.
+* **MA000001 in dev:** re-extracted, and published as `FWC MAPD 2026` (effective 2026-07-01), unreviewed, 1,813 components. The instrument was created automatically. The first extraction was rejected as superseded.
+
+**Not done:**
+* **Review MA000001** (optional, not blocking): admin console → the version page → set the commencement basis from the award text and mark it reviewed.
+* Passing the unreviewed flag to the Evidence Desk (investigations): it changes the service contract.
+* Importing history (2015 onwards) as superseded versions.
+* Award text (HTML, XML or PDF) parsers: blocked on reuse terms. PDF parsing (needs a justified dependency).
+
+Milestone 005 is closed: one live bundle was retrieved, extracted and published (unreviewed, per ADR-0022).
+
+### ✅ Milestone 006 — Rules engine (real-award verification: ADR-0024)
+Decisions in [ADR-0016](docs/decisions/0016-decimal-arithmetic.md) (arithmetic) and [ADR-0017](docs/decisions/0017-rules-engine.md) (engine). Migration `0011_rule_sets`. Package `packages/rules`.
+
+**Done:**
+* **Decimal arithmetic** (`decimal.js`): scaled BigInt with no dependency. Addition and multiplication are exact. The only inexact operation is a division that names its decimal places and rounding mode (half up, half even, down, up). Money is never a JavaScript number.
+* **Rule sets as data** (`kb.rule_sets`, format `awardwise.rules/1`):
+  * The rules cover: the ordinary rate (hourly, or weekly ÷ a divisor with stated rounding), line rounding, casual loading, penalties (days, public holidays, time windows, unique priorities), overtime (a daily threshold and tiers), minimum engagement, and claim-triggered allowances.
+  * Rules reference knowledgebase **component keys** and cite clauses. They never contain amounts or percentages, so annual rate updates need no rule change.
+  * Validation reports every problem and refuses ambiguity: duplicate priorities, two overtime rules for one employment type, windows crossing midnight, and fields such as a stray `hourlyRate`.
+  * **Lifecycle:** draft → review → published by a different publisher → superseded or withdrawn. It is enforced by database guards (immutable once published, even for the schema owner), with no overlapping published rule sets and bitemporal `kb.rule_set_as_at()`. The definition hash is always computed by the database.
+* **Evaluator** (`evaluate.js`): a pure, deterministic function from shifts to pay lines.
+  * It covers ordinary time, penalties (split at midnight and at windows; the highest priority wins), overtime tiers, casual loading (stated per rule as `included` or `additional`), minimum-engagement top-ups, and allowances per occasion, km, shift, day, week or hour.
+  * Component sub-ranges (phased changes) are respected.
+  * It refuses rather than guessing, with a named reason: `as_stated` allowances, missing or ambiguous rates, components not in effect, uncited clauses, periods spanning a change.
+* **Generated base rules (ADR-0023, 2026-11-27):** every newly published version gets a rule set generated from its own data, published **unreviewed**.
+  * **What it reads:** hourly ordinary rates; whole-day ordinary-time penalties (Saturday, Sunday, public holiday) as per-classification **families**; structured allowances with claim codes.
+  * **Gaps:** anything else is recorded with its reason. Ordinary-time gaps on known days (e.g. "Saturday - First 4 hours", casual pay without a casual loading) make calculations **refuse** those days (`rule_not_modelled`) instead of paying the ordinary rate.
+  * **Engine 1.1.0:** adds `componentFamily` and `notModelled`; the outputs of existing cases are unchanged. **1.2.0** (ADR-0024): where a period carries family rules but none covers the classification, the calculation refuses (`component_family_missing`) instead of paying ordinary time.
+  * **Publishing:** the database function `kb.publish_generated_rule_set()` checks every reference and that there are no amounts. People's rules always win, and publishing them for the same date replaces the generated set.
+  * **Review:** publishers review afterwards. Calculations and compliance assessments carry `ruleSetReviewStatus`.
+  * **Console:** the instrument page lists rule sets; a rule set page shows the rules, refusals, assumptions and gaps, with the review form.
+  * **MA000001 in dev:** 4 penalty rules (Sunday and public holiday for production and engineering, and for staff), 11 allowances, 9 refusals, 99 penalty and 12 allowance gaps, and 54 classifications without an hourly rate. A Monday and Sunday shift for `fwc-1` gives 249.20 + 498.40; a Saturday shift is refused with the reason.
+* **Explanation:** each line carries its rule, clauses, component (key and start date), minutes or quantity, rate, percentage, formula and rounded amount. The trace records each rate derivation, shift split and time segment (with the candidate rules and the one applied).
+* **Reproducibility:** results carry the engine version and the definition, content and input hashes, and nothing from the run itself. Identical inputs give byte-identical canonical JSON, and a committed snapshot of every case's full result guards against silent changes.
+* **Staff API** under `/api/v1/admin`: rule sets (list, create, get, edit, submit, return, publish, withdraw), evaluation with a given rule set (e.g. a draft), and evaluation with what is published. Audited. OpenAPI v0.10.0, 110 paths. Evaluation is side-effect free, but as a POST it is gated by `kb.edit` (route catalogue invariant).
+
+**Verification:**
+* **17 SYNTHETIC cases** (`tests/fixtures/rules/cases.json`), each with a hand-worked calculation recorded with the case, independent of the engine:
+  * 11 calculations: overtime and its tiers, a shift across midnight into Saturday, casual loading included or additional, minimum engagement, public holidays (including one on a Saturday), weekly-rate rounding, allowances over a week, and a phased penalty change;
+  * 6 refusals.
+* **Every case passed on its first run.** The cases run in the unit suite, and again through the API against a published knowledgebase version, where they produced identical results.
+* **Mutation checks:**
+  * 8 engine mutations. 7 were caught at first. "Lowest priority wins" was missed because no case had competing penalties; the public-holiday-on-a-Saturday case was added and now catches it.
+  * A defect found by a unit test and fixed: an unknown rounding mode was accepted whenever a division was exact.
+* **Security tests** (7): drafts are invisible to users; only staff write; drafts only, in the rules format; the hash cannot be forged; four eyes; immutability, including for the owner, and no DELETE; no overlaps; as-at ignores drafts and respects "known at".
+
+* **Real award (ADR-0024, 2026-11-27):** 10 MA000001 cases in `tests/real-awards/MA000001.cases.json`.
+  * **Source:** expected values worked out by hand from the FWC consolidated award text (amendments to 1 July 2026, PR799282 and PR799439), with clause numbers and a cross-check against Schedules C and D. The FWO pay guide was not used (CC BY-NC, and the page timed out).
+  * **Running them:** `npm run verify:real-awards` runs them read-only against real data in the database. They are not in CI, because real MAPD data is not committed (ADR-0015).
+  * **Result:** all 10 match. 7 calculate correctly: ordinary, Sunday and public holiday (300%) for production and engineering; part-time Sunday; a week with water money and the tool allowance; staff weekday. 3 refuse, each recording the pay the award gives: Saturday; casual production and engineering; staff Sunday and public holiday.
+  * **Defects found:** the first run found two silent underpayments, both fixed by engine 1.2.0.
+    * Casual weekday paid 249.20 instead of 311.50.
+    * Staff Sunday paid 267.12 instead of 534.24. MAPD lists staff Group A twice, with the rate on one and the penalties on the other.
+  * **Mutation check:** disabling the new refusal fails 2 unit tests.
+
+**Not done:**
+* **Staff weekend and holiday pay for MA000001 is refused** until the duplicate staff classifications in MAPD are linked by people's rules or a confirmed explanation.
+* **Not detectable per shift:** shift workers on Sundays and overtime are gaps, not refusals.
+* Not modelled (ADR-0017): weekly or roster overtime, all-purpose allowances in the base rate, junior and apprentice percentages, breaks between shifts, shift allowances, time zones and daylight saving.
+
+### ✅ Milestone 008 — Classification (AI provider: ADR-0025)
+Decisions in [ADR-0018](docs/decisions/0018-classification.md). Migration `0012_classification`. Packages `packages/classification` and `packages/ai`.
+
+**Done:**
+* **Structured criteria as rule data:** an optional `classification` section in rule sets.
+  * Catalogues: duties (with clauses) and qualifications.
+  * Requirements per classification, each citing a clause: duties `anyOf` / `allOf`, qualification `anyOf`, experience `minMonths`.
+  * Validated: catalogued codes only, no duplicates, exactly one of anyOf or allOf.
+* **Candidate generation** (pure, deterministic, hashed):
+  * coded facts, where an absent fact is unknown, never false;
+  * outcomes `meets`, `possible` or `does_not_meet`, each listing satisfied, unsatisfied and unknown requirements with clauses;
+  * a ranking aid; an `ambiguous` flag; missing facts and unassessed classifications reported;
+  * criteria checked against the version.
+* **Requests and decisions** (schema `classification`, RLS per organisation):
+  * Requests pin the facts, the assessment, the rule set and the version, and cannot be changed.
+  * Decisions — confirmed (with a classification and start date), rejected, or needs evidence — are made only by a signed-in person. The database stamps the decider, refuses an unassessed classification, requires a reason for one not fully met, and keeps a snapshot.
+  * Decisions are append-only; requests close only through a decision. System roles have no access.
+  * Permissions `classification.read` and `classification.manage`.
+* **AI suggestions** (ADR-0018):
+  * A provider interface that sends only coded facts and criteria.
+  * Strict output validation: an assessed classification, a rationale and cited clauses, with no extra fields.
+  * Stored as `ai_suggestion` (database CHECK), never linked to decisions.
+  * **No provider is integrated** (`AI_PROVIDER=none`), so the route answers 409.
+* **API** under `/api/v1/organisations/:orgId`: assess (nothing stored), requests (list, create, get with decision history and suggestions, withdraw), decisions, AI suggestions. Audited. OpenAPI v0.11.0, 116 paths.
+
+**Verification:**
+* **Unit (13):**
+  * one met; several met (ambiguous); nothing stated (ambiguous, missing facts named);
+  * duties not stated means unknown for every classification;
+  * an empty list versus an absent fact;
+  * unassessed classifications; invalid facts and criteria; determinism;
+  * criteria validation; the provider's view of the data; AI output validation.
+* **Integration (8),** end to end through the API, staff and employer:
+  * ambiguity shown and nothing stored on assessment;
+  * a pinned request with no decision until a person acts;
+  * read-only roles and other organisations refused;
+  * AI unavailable (409); a test-provider suggestion labelled and leaving the request undecided;
+  * needs evidence, then confirm with a reason;
+  * history and audit; withdraw and filters.
+* **Security (6, plus the tenant-isolation suite now covering the `classification` schema):**
+  * no decision without a person, and the decider cannot be supplied;
+  * only assessed classifications, with a reason when not met;
+  * append-only decisions and suggestions;
+  * fixed facts and assessment (even for the owner), and closing only through a decision;
+  * the AI label is enforced and a person is required;
+  * system roles are refused.
+* **Mutation checks:** 8 (generator, AI validation and three database guards). 7 were caught at first. "Duties not stated treated as not performed" was missed; a test was added and now catches it.
+
+* **AI provider (ADR-0025, 2026-11-30):** `AI_PROVIDER=openai_compatible` connects any server with the OpenAI Chat Completions API (OpenAI, OpenRouter, Ollama, LM Studio, vLLM), set by `AI_BASE_URL`, `AI_MODEL` and the secret `AI_API_KEY`.
+  * Temperature 0 and JSON mode (`AI_RESPONSE_FORMAT=none` for servers without it); a ``` fence is tolerated. The answer still passes the same validation, and is stored labelled.
+  * Plain http only for loopback or private addresses; no credentials in the URL; no redirects; a timeout (`AI_TIMEOUT_MS`).
+  * Failures answer 502 `ai_provider_failed` and never include the key or the provider's error text.
+  * **Tests:** 6 unit tests against a local imitation server (request shape, key handling, errors, timeout, fences, configuration).
+
+**Not done:**
+* **No model has been run** against classification cases. Which model, hosted or local, is a deployment setting.
+* **Real classification criteria** for any award, which have to be written from the award text and published by four eyes.
+* **Effective-dated employment terms** (with Milestone 009); progression (010); employer screens (011).
+
+### ✅ Milestone 010 — Progression
+Decisions in [ADR-0021](docs/decisions/0021-progression.md). Migration `0015_progression`. Package `packages/progression`.
+
+**Done:**
+* **Structures as rule data:** an optional `progression` section in rule sets. Paths go from one classification to another, and every path and requirement cites a clause. The mechanisms are `service_at_level`, `service_with_employer`, `qualification` (catalogued codes) and `competency`. The validator refuses requirements without a clause, unknown mechanisms and uncatalogued codes.
+* **Eligibility** (pure, hashed): each requirement is satisfied, unsatisfied or unknown, with its clause, evidence and explanation.
+  * Absent evidence is unknown, never unsatisfied.
+  * Path status: eligible, not yet, unknown or not eligible.
+  * Clauses or classifications missing from the version are refused ("no invented requirements").
+* **Estimated dates only when determinable:** only when every requirement that is not time-based is met; otherwise the reason names what is open.
+* **Evidence reviews** (`progression.reviews`):
+  * append-only, the latest counts; accepted, rejected or more needed (a note unless accepted);
+  * reviewer and time stamped by the database; optionally the employee's own effective share over a verified link;
+  * only qualification and competency requirements; audited; the employee can read their own.
+* **API:** `GET /organisations/:orgId/employments/:id/progression?asAt` and `POST …/progression/reviews` (classification permissions). OpenAPI v0.14.0, 135 paths.
+
+**Verification:**
+* **Unit (13):** each mechanism, its edge cases and the estimate rules; the latest review counting; "no invented requirements" in the definition, against the version and in the output; determinism.
+* **Integration (5):**
+  * paths with clauses, and no date while unknown;
+  * the employee records a coded qualification, uploads and shares evidence, and the employer accepts it: the date becomes determinable (2027-01-01) and the path is eligible on that date;
+  * a competency rejected, then accepted;
+  * refusals for time requirements, invented requirements and a withdrawn share;
+  * no classification gives a 422 with a reason.
+* **Security (4, plus the isolation suite now covering `progression`):** append-only; the reviewer cannot be supplied; a person is required; evidence must be the employee's own effective share; the employee sees only their own reviews.
+* **Mutation checks:** 9 (clause checks in the definition and the evaluator, absence treated as unmet, competency assumed, estimate rules, latest-review order, reviewing time requirements, reviewer stamp, revoked shares). All caught.
+
+**Not done:**
+* An employee view (012) and screens (011).
+* Real progression rules for any award.
+* Qualification codes match exactly, with no mapping.
+
+### ✅ Milestone 009 — Compliance
+Decisions in [ADR-0020](docs/decisions/0020-compliance-assessments.md). Migration `0014_compliance`. Package `packages/compliance`.
+
+**Done:**
+* **Assessments** (one employment, one pay period of at most 62 days):
+  * an input snapshot (employment type, the confirmed classification in force with its assessed outcome, shifts, public holidays, pay items by category);
+  * the rule set and knowledgebase version pinned;
+  * the calculation by the rules engine, and the reconciliation;
+  * input and result hashes.
+  * Immutable except for supersession, even for the owner.
+* **Reconciliation and five finding categories,** by rule:
+  * `confirmed_discrepancy`: itemised pay and a fully met classification;
+  * `potential_discrepancy`: a lump-sum record, or a classification not fully met, saying why;
+  * `missing_information`: no classification, a classification change mid-period, no hours or pay, or something missing for the engine;
+  * `unresolved_interpretation`: `as_stated` allowances, ambiguous rates, or a category short while the total is not (set-off);
+  * `no_discrepancy`.
+  * Rounding tolerance of one cent per calculated line. Per-category comparisons.
+* **Wording:** fixed templates. No legal conclusions ("breach", "unlawful", etc.), and "underpaid" never appears for a potential discrepancy; both are enforced in code and tested.
+* **Reassessment on rule change:** on `kb.version_published`, `kb.version_auto_published` and `kb.rule_set_published` (new), every current assessment whose pinned rules are no longer in effect for its period is reassessed with the same input. This is done by the system actor `awardwise_compliance`, which reads assessments and published rules only. The supersession records what changed. Employers can also reassess manually.
+* **Remediation** for discrepancies: open → in progress → resolved or dismissed (a note is required), stamped by the database, final once closed, one per finding, row history and audit.
+* **API** under `/api/v1/organisations/:orgId`: assess, list, get (`?full=true` for input and result), reassess, open remediation, start / resolve / dismiss, list remediation. `compliance.read` and `compliance.manage`. OpenAPI v0.13.0, 133 paths.
+* The worker has a new `compliance` queue, included in the default `WORKER_QUEUES`; your `.env` is updated.
+
+**Verification:**
+* **Unit (12):** every category on the hand-verified SYNTHETIC case ($190.00 ordinary + $15.00 overtime = $205.00); the tolerance edge (2 cents versus 3); set-off; paid above; engine refusals; missing inputs; wording across all categories; determinism; pay item validation.
+* **Integration (7):**
+  * an assessment pinned to the published rules finds the $5.00 shortfall, with its input and calculation lines;
+  * identical input gives identical input and result hashes;
+  * missing information; shifts outside the period refused;
+  * remediation from open to resolved, with refusals and row history;
+  * **a published rule set (overtime after 8 h) reassesses the period automatically:** the same input hash, the new rule set pinned, $200.00 now calculated, the previous "confirmed discrepancy" now "unresolved interpretation" (set-off), the change recorded;
+  * a manual reassessment under unchanged rules records "no change";
+  * cross-organisation refusal.
+* **Security (6, plus the isolation suite now covering `compliance`):** immutability; supersession only by the naming reassessment; a person or the system actor as appropriate; findings written once; remediation rules; the system actor's narrow access and non-inheritance; the role-switch source scan.
+* **Mutation checks:** 9 (tolerance, uncertainty rules, set-off, wording, stale detection, three database guards). All caught.
+
+**Not done:**
+* Correctness for real awards rests on the rules engine, which is verified on SYNTHETIC cases only.
+* Pay items are entered as JSON (payroll import is 013).
+* There is no history of employment type.
+* No employee view (012) or screens (011).
+
+### ✅ Investigations of award changes (ADR-0019; product owner request, 2026-11-26)
+AI-assisted, evidence-backed predictions of award changes for employees, shown to employers and employees. Migration `0013_investigations`. Package `packages/investigations`. Service: Evidence Desk + Speck, in its own repository (branch `awardwise-investigation-service`: commits `64c1b04` and `939c357`).
+
+**Done:**
+* **The service** (Evidence Desk, `npm run awardwise:service`):
+  * local, token-authenticated, browsers refused;
+  * stateless replay of each whole case; result, trace and input/result hashes;
+  * jobs queued one at a time and kept on disk;
+  * **local models only** (rules; Ollama or an OpenAI-compatible endpoint on a loopback or private address; Meterless and NVIDIA refused).
+  * Its own tests: 7 service tests and 4 contract tests. Its full suite, 193 tests, passes.
+* **Case compilers** (deterministic, no personal data):
+  * `award_change` covers the wage review and new rates, and award variations. It runs on publication or on a validated draft, comparing the classification's rate, its other terms and whether the classification still exists.
+  * `progression` assesses the classification now and projects the date experience alone brings a higher level within reach.
+  * Employer requests and **employee questions** start either kind.
+  * A reviewed publication replaces a draft only where they disagree; otherwise both count.
+* **Pipeline:** subscriptions to `kb.version_published` (new), `kb.version_auto_published`, `ingest.extraction_completed` and `classification.decided` (new). These feed a fan-out to every employment classified under the award. Each run is recorded with its exact input, submitted, polled, and recorded with its result, trace, hashes and model. `investigation.completed` is emitted. The jobs run on their own `investigate` queue.
+* **Integrity** (system role `awardwise_investigate`):
+  * read-only access to just what the compilers need: published material and validated drafts only, no personal fields;
+  * writes only to investigations and the outbox;
+  * finished runs, and the input of any run, are immutable even for the owner;
+  * a result for a different input hash is refused; a lost job is resubmitted, at most three times.
+* **API:**
+  * employers: list, case, full run (input, result, trace, hashes), and request (`investigations.read` / `investigations.manage`);
+  * employees, over a verified link: list, case, run, and ask a question.
+  * Every finding carries the label "a prediction, not legal advice, and it does not change anyone's pay". Each evidence record states what it is in AwardWise and whether it supports, contradicts, gives context or no longer counts. OpenAPI v0.12.0, 124 paths.
+
+**Verification:**
+* **Live against the real service:** four AwardWise-compiled SYNTHETIC cases went through AwardWise's own client.
+  * The input hashes agreed in every case.
+  * Conclusions: a draft alone is *leading*; a draft with the agreeing publication is *supported*; a corrected draft is *unresolved*, pointing to "no change", with the replaced draft not counted; a progression stays now and points to the move at the projected date.
+* **Unit (9):** facts, corrections, projections, data minimisation, the label, the local-only configuration.
+* **Integration (6):** events to findings for employer and employee, the employee question, cross-organisation refusal, read-only roles, a lost job resubmitted, a wrong-hash result refused, and `not_configured` sending nothing. These use a STUB stand-in for the service.
+* **Security (7, plus the isolation suite now covering `investigation`):** app role read-only; role not inherited; immutability; the system role writes nothing else; published-only and validated-only reads with no personal fields; employee access ends with the link; source scan of role switching.
+* **Mutation checks:** 8 in total. 7 caught at first. The unvalidated-extraction read was missed; a test was added and now catches it. The verified-link condition is also enforced by the employments policy, so removing it alone changes nothing (two layers of protection).
+
+**Not done:**
+* No local model has been run against award cases. Only the rules reasoner has been verified; model judgments vary between runs and are recorded.
+* No notifications or screens for findings yet (011, 012).
+* Award-text reasoning, allowance and penalty eligibility, and enterprise agreements are not covered.
+
+### ✅ Notifications, email delivery and email links (ADR-0013; built at the start of Milestone 007)
+Requested by the product owner ("a notification board, and email too"). Decisions in [ADR-0013](docs/decisions/0013-notifications-and-email.md).
+* **Migrations `0007_notifications` and `0008_email_tokens`:**
+  * `notify.notifications` (one row per recipient; same-origin links only; idempotent per user, event and kind), `notify.preferences` (email on or off per kind), `notify.email_messages` (delivery log, no bodies or tokens).
+  * System role `awardwise_notify` (assumable, not inherited; privileges pinned). It cannot read passwords, tokens, sessions, tenant or audit data, or knowledgebase content.
+  * `identity.email_tokens` and two SECURITY DEFINER functions, `identity.verify_email` and `identity.reset_password`, added to the reviewed allow-list.
+* **Fan-out** (`notify.deliver`, subscribed to outbox events): staff are told about automatic publications (email on by default), extractions waiting for a decision, and new source documents (in-app by default). Renderers re-read the current state. An extraction from a feed waits up to a minute for the automatic-publication decision.
+* **Email:** `MAIL_DRIVER` disabled (default) | file (development) | smtp. A dependency-free SMTP client: STARTTLS or implicit TLS with certificate verification, no downgrade, no credentials in clear, AUTH PLAIN. Notification emails only go to verified addresses of people who want them. Retries with backoff; 5xx is permanent. A separate `notify` queue.
+* **Email links:** verification is sent on registration and can be re-sent; password reset gives the same answer for unknown addresses. Tokens are minted at send time and stored only as SHA-256. Links are in the URL fragment and removed from the address bar before use. Reset signs out everywhere. All requests are throttled.
+* **Account page** `/account/` (for everyone): sign in, create account, forgotten password, reset, email confirmation, the **notification board** (unread and all, mark read or unread, mark all, load more, unread count in the header), and email settings per kind. **Staff console:** a Notifications page with an unread count.
+* API: 4 identity routes, 7 notification routes, and `/api/v1/admin/email-messages` (platform administrators). OpenAPI v0.7.0, 76 paths.
+
+**Not done:** no email provider has been chosen or tested. SMTP is tested only against a local test server, and delivery to a real mailbox has not been verified. MFA is still deferred.
+
+### ✅ Milestone 007 — Workforce and identity
+Decisions in [ADR-0014](docs/decisions/0014-employment-links-and-personal-records.md). No external data needed.
+* **Migration `0009_employment_links`:**
+  * `workforce.invitations` (token minted at send time, inviter stamped, at most 30 days, one open per record), `workforce.employment_links` (claimed → verified / rejected / withdrawn; verified → ended), `workforce.change_requests`, and the `personal` schema: `qualifications`, `evidence_items`, `evidence_shares`.
+  * Guard triggers stamp every actor from the context. **Nobody decides their own claim or request**: the triggers refuse it, and CHECK constraints refuse it even for the schema owner. Reasons are required to reject, decline, or end a link as the employer.
+  * `workforce.accept_invitation()` (SECURITY DEFINER, added to the reviewed allow-list) creates a **claimed** link, which grants nothing.
+  * RLS: a **verified** link lets the person read their own employee record and employments; the employer sees claimants' names and emails; personal records are the owner's; an employer sees evidence only while it is shared, the link is verified and the item is not archived.
+  * The notify role reads who to address (memberships, organisation names, link and request status), never record contents, request values or token hashes.
+* **Invitation emails** with single-use links (14 days). Re-inviting withdraws the earlier invitation.
+* **Evidence files:** PDF, PNG, JPEG or plain text, checked against their bytes, at most `EVIDENCE_MAX_BYTES` (default 10 MB), stored per item (never content-addressed), served with a sandboxing CSP and `no-store`. Opening shared evidence is audited.
+* **Change requests:** the database snapshots the current value. Accepting applies the change; row history keeps the old value.
+* **Notifications:** claim submitted, request submitted, evidence shared, and a person leaving (to members with the right permission); claim decided, link ended, request resolved (to the person).
+* **API:** 11 employer routes under `/api/v1/organisations/:orgId` (existing `employees.read` / `employees.manage` permissions), 14 person routes under `/api/v1/me`. Audited. OpenAPI v0.8.0, 102 paths.
+* **Account page:** accepting an invitation (signed out: sign in or register, then accept), **Employers** (status, own record and employment while verified, correction requests, withdraw or leave), **My records** (qualifications, evidence upload, share and stop sharing, archive), and for members an **organisation page** (claims to verify or reject, correction requests, employees with invite and end link, shared evidence).
+
+**Exit criteria met:** workflow tests including "an invitation alone grants nothing" (database and API) and "leaving an employer retains personal access" (database and API).
+
+**Not built in 007 (recorded in ADR-0014):** effective-dated employment terms (need classifications, Milestone 008); claiming by organisation code; encrypted personal profile fields (Milestone 015); the full employer and employee portals (Milestones 011 and 012).
+
+## Current milestone
+**Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+
+## Test results (2026-11-25, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
+
+| Suite | Command | Tests | Result |
+|---|---|---|---|
+| Unit (incl. parser regression fixtures; SMTP client against a local test server) | `npm run test:unit` | 213 | ✅ 213 pass |
+| Integration (real DB and HTTP; local fixture server, no live network) | `npm run test:integration` | 208 | ✅ 208 pass |
+| Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records) | `npm run test:security` | 144 | ✅ 144 pass |
+| Syntax | `npm run check` | 115 files | ✅ |
+
+**Milestone 007 verification:**
+* **Mutation checks**, each caught and then reverted:
+  * letting a member verify their own claim;
+  * letting a claimed (unverified) link reveal the employee record;
+  * letting shared evidence stay visible after the link ends;
+  * not snapshotting the current value of a change request;
+  * accepting expired invitations;
+  * leaving an employer without withdrawing shares;
+  * letting `employees.read` (payroll) verify claims.
+* **Manual end-to-end** (dev database migrated to 0009, API and worker as host processes, `MAIL_DRIVER=file`, headless Chrome, all SYNTHETIC):
+  * the owner invited from the organisation page; the person opened the emailed link signed out, signed in, and accepted;
+  * nothing of the employer's was visible to the claim; HR was notified, saw who claimed, and verified;
+  * the person saw their record and employment, asked for a correction, recorded a qualification, uploaded a PDF and shared it;
+  * the employer saw and opened the evidence, and accepted the correction, which was applied;
+  * the person left: the employer lost the evidence (the file link returned 404), and the person kept their qualification and evidence;
+  * no JS exceptions, console errors or unexpected dialogs, light and dark.
+* **Defects found and fixed during the milestone:**
+  * the new trigger functions were executable by PUBLIC (caught by the catalogue test; revoked);
+  * a nested array in the employees table rendered as "[object HTMLSpanElement]" (the page's element helper now flattens fully);
+  * an earlier browser run hit a stale API process left over from the previous check; all host processes are now stopped by command line, not only their npm wrappers.
+
+**Notifications and email verification:**
+* **Mutation checks**, each caught and then reverted:
+  * accepting a server that does not offer STARTTLS;
+  * emailing unverified addresses (this mutation was first *missed*; the test was strengthened);
+  * allowing off-site notification links;
+  * verifying an address that has changed since the link was sent;
+  * letting people rewrite notification text;
+  * a reset that leaves sessions alive.
+* The verification test searches jobs, outbox events, the delivery log and the audit log for the emailed token, and finds nothing.
+* **Manual end-to-end** (dev database migrated to 0008, API and worker as host processes, `MAIL_DRIVER=file`, headless Chrome, all SYNTHETIC):
+  * registered in the browser; the emailed link confirmed the address while signed out, the token was removed from the address bar, and the link did not work twice;
+  * “Forgot your password?” → emailed link → new password → signed in with it;
+  * a feed retrieval auto-published a rate update: every staff member was notified, and the verified publisher was emailed with a link to the version. Extractions waiting for a decision, and document changes, appeared on the board;
+  * the unread count in both headers; mark read, Open (marks read, goes to the staff console), mark all read, and an email setting saved from the page;
+  * no JS exceptions or unexpected dialogs, light and dark. The only logged errors were expected responses (401 from `/me` while signed out; 400 on reusing a spent link);
+  * none of the 9 emailed tokens appears in the API or worker logs.
+* **Defect found in the browser check and fixed:** the unread badge showed “0” instead of disappearing, because its CSS `display` overrode the `hidden` attribute. The check now tests what is displayed.
+
+**Co-signed automatic publication verification:**
+* **Forged results are refused by the database:** extraction rows marked "rate_only" with no issues, but with changed clause text, a decrease, a +6% rise on a 5% band, a changed employment type, a staff upload, a warning, or a synthetic source when not allowed, are each refused with the right reason.
+* **Mutation checks**, each caught and then reverted:
+  * letting the policy creator approve their own policy (guard and constraint);
+  * ignoring non-rate pay component differences;
+  * ignoring clause differences;
+  * ignoring the band;
+  * accepting staff uploads;
+  * letting staff set `auto_published_policy_id`;
+  * granting `kb.auto_publish` to the app role.
+* **Manual end-to-end** (dev database, API and worker as host processes, a local SYNTHETIC feed):
+  * the second publisher approved the policy in the console (the creator is offered no Approve button);
+  * v1 was held for people ("first version");
+  * v2 (+3.5%, 5% band) was published automatically;
+  * v3 (+8% on one rate) stayed ready, with both reasons shown (over the band, plus the rate-order warning).
+  * No JS exceptions, console errors or unexpected dialogs, light and dark.
+
+**Milestone 005 verification:**
+* **Mutation checks**, each caught by the new tests and then reverted:
+  * letting staff record extraction results (guard no longer requiring the ingest role);
+  * letting the ingest role read drafts;
+  * skipping the SHA-256 check of stored bytes;
+  * letting proposals ignore changes to the published knowledgebase;
+  * ignoring cross-reference changes when classifying rate-only changes;
+  * downgrading rate decreases from quarantine to a warning.
+* **Manual end-to-end** (dev database migrated to 0005, API and worker as host processes, SYNTHETIC documents):
+  * an uploaded document was extracted (ready, initial), proposed as a draft by the editor and published by a different publisher;
+  * a rate change with one decrease was quarantined. In the console, release without a note was refused, and release with a note succeeded;
+  * "Show full comparison" rendered the diff;
+  * the **Extract** button on the source page queued an extraction.
+* **Admin console** in headless Chrome, light and dark: no JS exceptions, console errors or dialogs. A `<script>`/`onerror` payload inside extracted clause text was displayed as text.
+* **Defect found in the browser check (pre-existing since 003) and fixed:** views passed `null` optional sections to `replaceChildren`, which rendered a stray "null" (or "0") at the bottom of the version and instrument pages. All views now render through one helper that skips empty sections.
+
+**MAPD paging and live check (2026-11-25):**
+* 3 unit and 7 integration tests against a local stand-in that copies the live response shape (SYNTHETIC records). They cover: every page sent with the key and logged with its own hash; a repeat `unchanged`; the maximum page size by default; a named page fetched exactly; data changing mid-harvest (retryable); missing results (retryable); a misnumbered page (permanent); a failing later page (retryable, logged); and the size limit across pages.
+* **Mutation checks**, each caught and reverted:
+  * dropping the result-count check;
+  * dropping the size budget across pages;
+  * dropping the mid-harvest consistency check;
+  * stopping after the first page.
+* **Live:** see Milestone 004 above.
+
+**Milestone 004 verification:**
+* **Mutation checks**, each caught by the new tests and then reverted:
+  * letting the app role inherit the ingest role;
+  * letting ingested documents be attributed to a user;
+  * writing the MAPD key into the retrieval log;
+  * removing the content-type check.
+* **Manual end-to-end** (dev database migrated to 0004, API and worker as host processes, a local SYNTHETIC document server):
+  * the scheduled check stored the document;
+  * **Check now** with the same ETag gave 304, `not_modified`;
+  * changing the document opened a `content` change with the expected line sample.
+* **Admin console** in headless Chrome, light and dark: the ingestion pages rendered with no JS exceptions or CSP errors. A `<script>` line in the retrieved document was displayed as text and no dialog fired. (The only console error was the browser's automatic `/favicon.ico` 404, which predates this milestone.)
+* The smoke-test feed was disabled afterwards.
+* **Problems found by the new tests and fixed:**
+  * The feed triggers raised `check_violation`, which the API deliberately maps to a generic message, hiding why enabling failed. They now raise SQLSTATE 55000, giving a 409 with the explanation.
+  * MAPD target validation reported a generic host error instead of the MAPD origin rule.
+
+**Milestone 003 results (for the record):**
+
+**Defects found by tests during this milestone:**
+1. Withdrawing a *published* version failed a CHECK constraint because the trigger didn't stamp `withdrawn_at`/`withdrawn_by` on that path. Fixed in `0003` before it was applied to any persistent database.
+2. Found in the browser check: plain-text source documents rendered invisibly (white on white) in dark mode. Fixed in CSS.
+
+**Manual verification:**
+* Dev database migrated to 0003.
+* Staff roles granted via the CLI; an unknown email was correctly refused (exit 1).
+* A SYNTHETIC award was seeded through the API (editor → different publisher).
+* The admin console was driven in headless Chrome over the DevTools protocol. All pages rendered with no JS exceptions or CSP violations, in light and dark themes.
+* A `<script>` payload in clause text was displayed as text, and no dialog fired.
+* Signed-out users see the login screen.
+
+## Architectural decisions
+[docs/decisions/](docs/decisions/README.md): 0001–0006 (foundation), 0007 RLS allow-list, 0008 sessions, 0009 knowledgebase versioning, immutability and provenance, 0010 ingestion system actor and outbound request policy, 0011 extraction, validation and quarantine (ingest role reads published content), **0012 co-signed automatic publication**, **0013 notifications and email**, **0014 employment links and personal records**, **0015 FWC MAPD award bundles, parser and `as_stated` rates**, **0016 decimal arithmetic**, **0017 rules engine**, **0018 classification**, **0019 investigations of award changes**, **0020 compliance assessments**, **0021 progression**.
+
+## Outstanding work
+* **Sources, the remainder:**
+  * MAPD: rate limits, and what null-valued rows mean. Rate type codes are confirmed (ADR-0025): AD adult, JN junior, AP apprentice, AA adult apprentice, TN trainee, XT exited traineeship (not adult), CA cadet.
+  * Award-text retrieval needs confirmed reuse terms and a sanctioned retrieval method (automated fetches of fwc.gov.au returned 403).
+* **Investigations, the remainder:** run a local model (Ollama) against award cases and evaluate it; notifications and screens for findings.
+* **008, the remainder:** real criteria per award, employment terms (with 009). An OpenAI-compatible provider is built (ADR-0025); choosing a model is a deployment setting.
+* **006, the remainder:** the cases ADR-0017 does not model (listed per award as generation gaps, ADR-0023); linking MA000001's duplicate staff classifications; more real awards in `tests/real-awards`.
+* **005, the remainder:**
+  * One live MAPD award bundle through the pipeline (blocked by the 403 access block).
+  * History import; award-text parsers; PDF parsing.
+* S3-compatible storage driver (the filesystem driver is single-node only).
+* `kb.progression_paths` (Milestone 010) and structured classification criteria (Milestone 008).
+* Deferred from 002: MFA, workplace-scoped memberships.
+* Deferred from 007 (ADR-0014): effective-dated employment terms (008), claiming by organisation code, encrypted personal profile fields (015).
+* Email: verify delivery to a real mailbox. The provider is a deployment setting: any SMTP provider (presets in `.env.example`, ADR-0025).
+
+## Known limitations
+* **No real legal data has been loaded.** The only knowledgebase content anywhere is clearly labelled SYNTHETIC test data.
+* The source-document content endpoint streams inside a database transaction (holds a pooled connection while streaming). Fine for admin-scale use; move streaming out of the transaction before high-volume public use.
+* The JSON content editor in the admin console is a raw JSON textarea, which is suitable for staff but not friendly.
+* Comparison is structural (field-level); there's no word-level text diff of clause bodies yet.
+* Ingestion has no per-host rate limiting beyond the feed interval (minimum 15 minutes) and one check per feed at a time.
+* Each feed is a single request; there is no multi-page harvesting.
+* Change detection reads the previous document from storage. If it is missing, the change is still recorded, with `previous_document_unavailable`.
+* Extractions are validated against the knowledgebase as it was when they ran. A proposal re-checks only that the version in effect is unchanged; other later changes need a new extraction.
+* Extraction runs the whole document in memory (bounded by `SOURCE_DOCUMENT_MAX_BYTES`).
+* Version comparison does not diff cross-references field by field. Any cross-reference change makes the change structural.
+* Notification emails go only to verified addresses. Accounts created before 2026-11-25 are unverified until their owner asks for a link on the account page.
+* SMTP is not transactional: a crash between acceptance and recording can send one duplicate email.
+* Staff cannot see each other's names (identity RLS), so policies show "you" or a short user id.
+* The account page's header lists every organisation the person belongs to; with many it wraps. The employer portal (011) will replace it.
+* Personal evidence is never deleted by the application (only archived); deletion belongs to Milestone 015.
+* All limitations listed for 001–002 still apply (enumeration via registration, in-memory global rate limit, no CI, etc.).
+
+## Next recommended task
+1. **Product owner actions:**
+   * Initial award chosen: **MA000001** (Black Coal Mining). Five of its six feeds were harvested live and are disabled. Penalties failed: the API began refusing every request (403) after about 160 requests in one session. Confirm the subscription's rate limits and quota on the portal.
+2. **Then:**
+   * MA000001 is published (unreviewed) and its generated rule set is reviewed. Review the version when convenient: the version page → commencement basis → Mark reviewed.
+   * MA000001's staff weekend and holiday pay is refused: MAPD lists staff Group A twice (`fwc-90513` with the hourly rate, `fwc-90234` with the penalties). Confirm what the duplicates mean, or write people's rules for staff.
+3. **Legal check:** not being sought at this stage (product owner, 2026-11-30; ADR-0025).
+4. **After every MA000001 publication:** run `npm run verify:real-awards`. Add cases to `tests/real-awards` for new awards as they are published.
+5. **Investigations:** start the service (`npm run awardwise:service` in Evidence Desk) with a shared token, and set `INVESTIGATION_SERVICE_URL` and `INVESTIGATION_SERVICE_TOKEN` in AwardWise's `.env`. Optionally choose a local Ollama model and evaluate it on SYNTHETIC cases before relying on its judgments.
+   * The classification AI suggestions (ADR-0018) could use the same local service; that is not built.
+6. **Next in order:** Milestone 011 (employer portal: dashboard, workforce, classification review, compliance, remediation, reports, users and roles, bulk operations). It is the first full user interface over the APIs of 002–010.

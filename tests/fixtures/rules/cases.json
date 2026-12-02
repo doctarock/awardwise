@@ -1,0 +1,162 @@
+{
+  "_note": "SYNTHETIC calculation cases for synthetic-award.json. Each expected value was worked out by hand from the synthetic award's figures, independently of the engine code; the working is recorded with the case. Ordinary hourly rate for level-1: 950.00 / 38 = 25.0000 exactly. These verify the engine's arithmetic and semantics, not any real award.",
+  "cases": [
+    {
+      "name": "ft-weekday-overtime",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-08-05T09:00", "end": "2026-08-05T17:30", "breaks": [{ "start": "2026-08-05T12:00", "end": "2026-08-05T12:30" }] }] },
+      "expected": { "total": "205.00", "lines": [["ordinary", null, 456, "190.00"], ["overtime", "overtime", 24, "15.00"]] },
+      "verification": { "method": "hand calculation", "working": [
+        "Worked: 09:00-17:30 less a 30 minute unpaid break = 480 minutes.",
+        "Overtime after 7.6 h = 456 minutes; overtime = 24 minutes (17:06-17:30), first tier (150%).",
+        "Ordinary: 7.6 h x 25.00 = 190.00.",
+        "Overtime: 0.4 h x 25.00 x 150% = 15.00.",
+        "Total 205.00. Wednesday daytime: no penalty window applies."] }
+    },
+    {
+      "name": "casual-saturday-loading-included",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "casual" },
+        "shifts": [{ "id": "s1", "start": "2026-08-08T10:00", "end": "2026-08-08T14:00" }] },
+      "expected": { "total": "150.00", "lines": [["penalty", "casual-saturday", 240, "150.00"]] },
+      "verification": { "method": "hand calculation", "working": [
+        "Saturday 4 h; the casual Saturday rate (150%) already includes the casual loading, so no loading line.",
+        "4 h x 25.00 x 150% = 150.00. 4 h is above the 3 h minimum engagement."] }
+    },
+    {
+      "name": "casual-short-shift-minimum-engagement",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "casual" },
+        "shifts": [{ "id": "s1", "start": "2026-08-04T10:00", "end": "2026-08-04T12:00" }] },
+      "expected": { "total": "93.75", "lines": [
+        ["ordinary", null, 120, "50.00"], ["casual_loading", "casual-loading", 120, "12.50"],
+        ["minimum_engagement", "casual-minimum", 60, "25.00"], ["casual_loading", "casual-loading", 60, "6.25"]] },
+      "verification": { "method": "hand calculation", "working": [
+        "Tuesday 2 h worked: 2 x 25.00 = 50.00; casual loading 2 x 25.00 x 25% = 12.50.",
+        "Minimum engagement 3 h: top-up 1 h x 25.00 = 25.00; loading on the top-up (rule says additional) 1 x 25.00 x 25% = 6.25.",
+        "Total 93.75."] }
+    },
+    {
+      "name": "ft-across-midnight-into-saturday",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-08-07T18:00", "end": "2026-08-08T02:00" }] },
+      "expected": { "total": "227.50", "lines": [
+        ["ordinary", null, 60, "25.00"], ["penalty", "evening", 300, "137.50"], ["penalty", "saturday", 96, "50.00"], ["overtime", "overtime", 24, "15.00"]] },
+      "verification": { "method": "hand calculation", "working": [
+        "Friday 18:00 to Saturday 02:00, 480 minutes, no break. Overtime after 456 minutes: 01:36-02:00 (24 min) at 150%.",
+        "Friday 18:00-19:00 ordinary: 1 h x 25.00 = 25.00.",
+        "Friday 19:00-24:00 evening 110%: 5 h x 25.00 x 110% = 137.50.",
+        "Saturday 00:00-01:36 Saturday 125%: 1.6 h x 25.00 x 125% = 50.00.",
+        "Overtime 0.4 h x 25.00 x 150% = 15.00. Total 227.50."] }
+    },
+    {
+      "name": "pt-public-holiday",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "part_time" }, "publicHolidays": ["2026-12-07"],
+        "shifts": [{ "id": "s1", "start": "2026-12-07T09:00", "end": "2026-12-07T13:00" }] },
+      "expected": { "total": "250.00", "lines": [["penalty", "public-holiday", 240, "250.00"]] },
+      "verification": { "method": "hand calculation", "working": ["Monday public holiday, 4 h x 25.00 x 250% = 250.00."] }
+    },
+    {
+      "name": "ft-public-holiday-on-a-saturday",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" }, "publicHolidays": ["2026-08-08"],
+        "shifts": [{ "id": "s1", "start": "2026-08-08T09:00", "end": "2026-08-08T13:00" }] },
+      "expected": { "total": "250.00", "lines": [["penalty", "public-holiday", 240, "250.00"]] },
+      "verification": { "method": "hand calculation", "working": [
+        "Saturday 8 August 2026 is (in this synthetic case) a public holiday: both the Saturday rule (priority 20, 125%) and the public holiday rule (priority 100, 250%) match.",
+        "The higher priority applies: 4 h x 25.00 x 250% = 250.00 (not 125.00)."] }
+    },
+    {
+      "name": "level-2-rate-rounding",
+      "input": { "employee": { "classificationKey": "level-2", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-08-05T09:00", "end": "2026-08-05T10:20" }] },
+      "expected": { "total": "35.09", "lines": [["ordinary", null, 80, "35.09"]] },
+      "verification": { "method": "hand calculation", "working": [
+        "Hourly rate 1000.00 / 38 = 26.315789...; rounded half up to 4 places = 26.3158.",
+        "80 minutes: 26.3158 x 80 / 60 = 35.087733...; rounded half up to 2 places = 35.09."] }
+    },
+    {
+      "name": "allowances-over-a-week",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [
+          { "id": "mon", "start": "2026-08-03T09:00", "end": "2026-08-03T13:00", "claims": [{ "code": "meal", "quantity": "2" }, { "code": "tool" }, { "code": "first_aid" }] },
+          { "id": "tue", "start": "2026-08-04T09:00", "end": "2026-08-04T13:00", "claims": [{ "code": "tool" }, { "code": "first_aid" }, { "code": "dust" }, { "code": "vehicle", "quantity": "12.5" }] }] },
+      "expected": { "total": "260.88", "lines": [
+        ["ordinary", null, 240, "100.00"], ["ordinary", null, 240, "100.00"],
+        ["allowance", "meal", "2", "31.00"], ["allowance", "tool", "1", "10.00"],
+        ["allowance", "first-aid", "1", "3.00"], ["allowance", "first-aid", "1", "3.00"],
+        ["allowance", "dust", "4", "2.00"], ["allowance", "vehicle", "12.5", "11.88"]] },
+      "verification": { "method": "hand calculation", "working": [
+        "Two 4 h weekday shifts: 2 x (4 x 25.00) = 200.00.",
+        "Meal (per occasion) claimed twice on Monday: 2 x 15.50 = 31.00.",
+        "Tool (per week), claimed on both days of one week (week starts Monday): once, 10.00.",
+        "First aid (per day) on two days: 2 x 3.00 = 6.00.",
+        "Dust (per hour) on Tuesday's 4 worked hours: 4 x 0.50 = 2.00.",
+        "Vehicle (per km) 12.5 km x 0.95 = 11.875; half up to 2 places = 11.88.",
+        "Total 200.00 + 31.00 + 10.00 + 6.00 + 2.00 + 11.88 = 260.88."] }
+    },
+    {
+      "name": "ft-two-overtime-tiers",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-08-05T06:00", "end": "2026-08-05T17:00", "breaks": [{ "start": "2026-08-05T12:00", "end": "2026-08-05T12:30" }] }] },
+      "expected": { "total": "310.00", "lines": [["ordinary", null, 456, "190.00"], ["overtime", "overtime", 120, "75.00"], ["overtime", "overtime", 54, "45.00"]] },
+      "verification": { "method": "hand calculation", "working": [
+        "Worked 11 h less 30 min = 630 minutes; ordinary 456, overtime 174.",
+        "Ordinary 7.6 x 25.00 = 190.00. First 2 h overtime: 2 x 25.00 x 150% = 75.00.",
+        "Remaining 54 min: 0.9 x 25.00 x 200% = 45.00. Total 310.00."] }
+    },
+    {
+      "name": "sunday-before-phased-change",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-08-09T09:00", "end": "2026-08-09T13:00" }] },
+      "expected": { "total": "150.00", "lines": [["penalty", "sunday", 240, "150.00"]] },
+      "verification": { "method": "hand calculation", "working": ["Sunday 9 August 2026: the Sunday rate is 150% until 1 December 2026. 4 x 25.00 x 150% = 150.00."] }
+    },
+    {
+      "name": "sunday-after-phased-change",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-12-06T09:00", "end": "2026-12-06T13:00" }] },
+      "expected": { "total": "160.00", "lines": [["penalty", "sunday", 240, "160.00"]] },
+      "verification": { "method": "hand calculation", "working": ["Sunday 6 December 2026: the Sunday rate is 160% from 1 December 2026. 4 x 25.00 x 160% = 160.00."] }
+    },
+    {
+      "name": "error-as-stated-allowance",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-08-05T09:00", "end": "2026-08-05T13:00", "claims": [{ "code": "laundry" }] }] },
+      "expected": { "error": "allowance_as_stated" },
+      "verification": { "method": "rule", "working": ["An as_stated allowance has no structured basis; it must never be applied automatically."] }
+    },
+    {
+      "name": "error-unknown-classification",
+      "input": { "employee": { "classificationKey": "level-9", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-08-05T09:00", "end": "2026-08-05T13:00" }] },
+      "expected": { "error": "classification_unknown" },
+      "verification": { "method": "rule", "working": ["level-9 is not a classification of the version."] }
+    },
+    {
+      "name": "error-before-the-version",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-06-30T09:00", "end": "2026-06-30T13:00" }] },
+      "expected": { "error": "version_not_in_effect" },
+      "verification": { "method": "rule", "working": ["The version starts on 1 July 2026."] }
+    },
+    {
+      "name": "error-component-not-yet-in-effect",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-08-05T09:00", "end": "2026-08-05T13:00", "claims": [{ "code": "future" }] }] },
+      "expected": { "error": "component_not_in_effect" },
+      "verification": { "method": "rule", "working": ["allow:future takes effect on 1 January 2027."] }
+    },
+    {
+      "name": "error-overlapping-shifts",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [{ "id": "a", "start": "2026-08-05T09:00", "end": "2026-08-05T13:00" }, { "id": "b", "start": "2026-08-05T12:00", "end": "2026-08-05T15:00" }] },
+      "expected": { "error": "input_invalid" },
+      "verification": { "method": "rule", "working": ["Shifts may not overlap."] }
+    },
+    {
+      "name": "error-quantity-on-a-weekly-allowance",
+      "input": { "employee": { "classificationKey": "level-1", "employmentType": "full_time" },
+        "shifts": [{ "id": "s1", "start": "2026-08-05T09:00", "end": "2026-08-05T13:00", "claims": [{ "code": "tool", "quantity": "3" }] }] },
+      "expected": { "error": "claim_quantity_not_applicable" },
+      "verification": { "method": "rule", "working": ["Only per-occasion and per-km allowances take a quantity."] }
+    }
+  ]
+}
