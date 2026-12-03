@@ -6,30 +6,47 @@ AwardWise is a SaaS platform for Australian employment award interpretation,
 employee classification, pay compliance and career progression, built for
 both employers and employees.
 
-> **Status:** early development. Milestones 001 (foundation), 002 (identity,
-> tenancy, workforce core, tenant isolation) and 003 (versioned legal
-> knowledgebase and admin console) are complete. Milestone 004 (source
-> ingestion) is complete: the FWC Modern Awards Pay Database API is ingested
-> live. Milestone 005 (extraction, validation, quarantine, draft proposals, co-signed
-> automatic publication of rate-only increases, and the FWC MAPD award parser,
-> ADR-0015) awaits its first live award bundle. Notifications (an in-app
-> board at `/account/` and in the staff console), provider-neutral email, email
-> verification and password reset are built (ADR-0013).
-> Milestone 007 (invitations, claim → verify, self-access, personal qualifications
-> and evidence, evidence shares, change requests) is complete (ADR-0014).
-> Milestone 006 (rules engine: rule sets as data, exact decimal arithmetic,
-> explainable and reproducible evaluation; ADR-0016, ADR-0017) is built and
-> verified against SYNTHETIC hand-worked cases only. Milestone 008 (classification:
-> candidates from coded facts against structured criteria, human-only decisions,
-> AI as a labelled suggestion; ADR-0018) is built; no AI provider is connected.
-> Investigations of award changes (ADR-0019) predict what changes for each employee,
-> with evidence and an audit trail. They run on a separate local Evidence Desk service
-> (built on Speck), with local models only. Milestone 009 (compliance: assessments
-> with pinned rules, five finding categories, remediation, reassessment on rule
-> change; ADR-0020) and Milestone 010 (progression: structures as rule data,
-> eligibility, dates only when determinable, evidence review; ADR-0021) are complete. No real award has been
-> published or calculated yet.
-> Nothing it produces is legal advice. See [BUILD_STATUS.md](BUILD_STATUS.md).
+## Features
+
+**Award knowledgebase**
+* Versioned award data: every published version is kept, so a calculation can be reproduced against the rules in force at the time.
+* Live ingestion from the Fair Work Commission's Modern Awards Pay Database (MAPD) API: pay rates, penalties and allowances.
+* Extraction, validation and quarantine of incoming data, with draft proposals reviewed in a staff admin console.
+* Automatic, co-signed publication of rate-only increases.
+
+**Pay calculation (rules engine)**
+* Award rules stored as data, not code, with base rule sets generated from MAPD data.
+* Exact decimal arithmetic: ordinary hours, weekend and public holiday penalties, casual loading, allowances.
+* Every result shows its working and cites the award clause it relies on.
+* Refuses to calculate rather than guess when the award data doesn't cover a case.
+* Checked against hand-worked cases from a real award (Black Coal Mining Industry Award 2020, MA000001).
+
+**Classification**
+* Suggests candidate classifications by comparing an employee's coded duties, qualifications and experience with each award's criteria.
+* Optional AI suggestion through any OpenAI-compatible provider, hosted or local (OpenAI, OpenRouter, Ollama, LM Studio, vLLM). It is labelled as AI and never sees names; a person always makes the decision.
+
+**Compliance**
+* Assesses pay against the rules in force at the time, sorted into five categories of finding.
+* Tracks remediation, and reassesses automatically when the rules change.
+
+**Career progression**
+* Pay progression structures stored as rule data.
+* Checks eligibility, gives next-step dates only when they can be worked out, and supports evidence review.
+
+**Award change investigations**
+* Predicts what an award change means for each employee, with evidence and an audit trail.
+* Runs on a separate local service with local models only.
+
+**Employers and employees**
+* Each employer's data is kept separate by PostgreSQL row level security.
+* Employees are invited by their employer, claim and verify their record, then see their own data.
+* Employees can add their own qualifications and evidence, share it, and request changes.
+* In-app notifications, plus email through any SMTP provider (SES, Postmark, SendGrid, Mailgun, Resend, Microsoft 365).
+* Email verification and password reset.
+
+> **Status:** early development. Milestones 001 to 010 are complete; next is the employer portal (011).
+> Only one real award (MA000001) has been checked against hand-worked cases, and no model has been evaluated for classification suggestions.
+> Nothing AwardWise produces is legal advice. See [BUILD_STATUS.md](BUILD_STATUS.md).
 
 ## Stack
 Node.js 22 (ES modules, no web framework) · PostgreSQL 16 (Row Level Security) ·
