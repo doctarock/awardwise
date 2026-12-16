@@ -19,7 +19,7 @@ const withoutChanges = ({ changes: _c, ...rest }) => rest;
 const isoDate = (d) => (d === null || d === undefined ? null : typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10));
 
 /** The input snapshot: everything the assessment depends on except the rules. */
-export async function buildSnapshot(c, organisationId, { employmentId, periodStart, periodEnd, shifts, publicHolidays = [], payItems }) {
+export async function buildSnapshot(c, organisationId, { employmentId, periodStart, periodEnd, shifts, publicHolidays = [], payItems, source }) {
   const problems = payItemProblems(payItems);
   if (!Array.isArray(shifts) || shifts.length > 500) problems.push({ field: 'shifts', message: 'must be a list of at most 500 shifts' });
   else shifts.forEach((s, i) => {
@@ -46,6 +46,8 @@ export async function buildSnapshot(c, organisationId, { employmentId, periodSta
     classification: inForce ? { decisionId: inForce.id, key: inForce.classification_key, instrumentId: inForce.instrument_id, effectiveFrom: isoDate(inForce.effective_from), outcome, reason: inForce.reason } : null,
     classificationChangedDuringPeriod: changedDuring.map((d) => ({ decisionId: d.id, effectiveFrom: isoDate(d.effective_from) })),
     shifts, publicHolidays, payItems,
+    // Where the hours and pay came from, when imported (ADR-0028); absent for hand-entered input.
+    ...(source ? { source } : {}),
   };
 }
 
@@ -180,7 +182,48 @@ export const toAssessmentDto = (a) => ({
   kbReviewStatus: a.kb_review_status ?? null,
   ruleSetReviewStatus: a.rule_set_review_status ?? null,
   supersedesId: a.supersedes_id, supersededById: a.superseded_by_id, createdBy: a.created_by, createdAt: a.created_at, supersededAt: a.superseded_at,
+  // Shared with the employee (ADR-0027): when, and whether it was carried from the assessment this one replaced.
+  sharedWithEmployee: a.shared_at ? { sharedAt: a.shared_at, carried: Boolean(a.shared_carried) } : null,
 });
+
+const ASSESSMENT_SELECT = `
+  SELECT a.*, v.review_status AS kb_review_status, rs.review_status AS rule_set_review_status,
+         rel.released_at AS shared_at, rel.carried_from_id IS NOT NULL AS shared_carried
+    FROM compliance.assessments a
+    LEFT JOIN kb.instrument_versions v ON v.id = a.kb_version_id
+    LEFT JOIN kb.rule_sets rs ON rs.id = a.rule_set_id
+    LEFT JOIN compliance.assessment_releases rel ON rel.organisation_id = a.organisation_id AND rel.assessment_id = a.id`;
+
+export const ASSESSMENT_SHARED_EVENT = 'compliance.assessment_shared';
+
+/**
+ * Share a current assessment with the employee (ADR-0027). Idempotent; final
+ * (a share is never withdrawn), and a reassessment of it is shared too.
+ * Tells the people with a verified link to the employee record.
+ */
+export async function shareAssessment(c, organisationId, id) {
+  const a = (await c.query('SELECT id, status, employment_id FROM compliance.assessments WHERE organisation_id = $1 AND id = $2', [organisationId, id])).rows[0];
+  if (!a) throw new NotFoundError();
+  const existing = (await c.query('SELECT id FROM compliance.assessment_releases WHERE organisation_id = $1 AND assessment_id = $2', [organisationId, id])).rows[0];
+  if (!existing) {
+    if (a.status !== 'current') throw new ConflictError('Only a current assessment can be shared; share the assessment that replaced it.');
+    await c.query('INSERT INTO compliance.assessment_releases (organisation_id, assessment_id, employment_id) VALUES ($1, $2, $3)', [organisationId, id, a.employment_id]);
+    await notifyShared(c, organisationId, id, a.employment_id);
+  }
+  return { created: !existing, assessment: await getAssessment(c, organisationId, id) };
+}
+
+/** Tell the people with a verified link to the employee record that an assessment is shared with them (in the employer's context). */
+export async function notifyShared(c, organisationId, assessmentId, employmentId) {
+  const links = (await c.query(
+    `SELECT l.id FROM workforce.employment_links l JOIN workforce.employments e ON e.organisation_id = l.organisation_id AND e.employee_record_id = l.employee_record_id
+      WHERE e.organisation_id = $1 AND e.id = $2 AND l.status = 'verified' ORDER BY l.id`, [organisationId, employmentId])).rows;
+  if (links.length === 0) return;
+  await recordEvent(c, {
+    aggregateType: 'compliance_assessment', aggregateId: assessmentId, organisationId,
+    eventType: ASSESSMENT_SHARED_EVENT, payload: { assessmentId, linkIds: links.map((l) => l.id) },
+  });
+}
 export const toFindingDto = (f) => ({ id: f.id, ordinal: f.ordinal, category: f.category, code: f.code, title: f.title, detail: f.detail, amount: f.amount });
 export const toRemediationDto = (r) => ({
   id: r.id, findingId: r.finding_id, status: r.status, amount: r.amount, note: r.note, resolutionNote: r.resolution_note,
@@ -189,8 +232,7 @@ export const toRemediationDto = (r) => ({
 
 export async function getAssessment(c, organisationId, id, { full = false } = {}) {
   const a = (await c.query(
-    `SELECT a.*, v.review_status AS kb_review_status, rs.review_status AS rule_set_review_status FROM compliance.assessments a LEFT JOIN kb.instrument_versions v ON v.id = a.kb_version_id LEFT JOIN kb.rule_sets rs ON rs.id = a.rule_set_id
-      WHERE a.organisation_id = $1 AND a.id = $2`, [organisationId, id])).rows[0];
+    `${ASSESSMENT_SELECT} WHERE a.organisation_id = $1 AND a.id = $2`, [organisationId, id])).rows[0];
   if (!a) throw new NotFoundError();
   const findings = (await c.query('SELECT * FROM compliance.findings WHERE organisation_id = $1 AND assessment_id = $2 ORDER BY ordinal', [organisationId, id])).rows;
   const remediations = (await c.query(
@@ -209,13 +251,27 @@ export async function listAssessments(c, organisationId, { employmentId, status 
   if (employmentId) { params.push(employmentId); where += ` AND a.employment_id = $${params.length}`; }
   if (status) { params.push(status); where += ` AND a.status = $${params.length}`; }
   return (await c.query(
-    `SELECT a.*, v.review_status AS kb_review_status, rs.review_status AS rule_set_review_status FROM compliance.assessments a LEFT JOIN kb.instrument_versions v ON v.id = a.kb_version_id LEFT JOIN kb.rule_sets rs ON rs.id = a.rule_set_id
+    `${ASSESSMENT_SELECT}
       WHERE ${where} ORDER BY a.period_start DESC, a.created_at DESC LIMIT 200`, params)).rows.map(toAssessmentDto);
 }
 
+/** Remediations with the finding, assessment and employee they concern (for the employer portal). */
 export async function listRemediations(c, organisationId, { status } = {}) {
   const params = [organisationId];
-  let where = 'organisation_id = $1';
-  if (status) { params.push(status); where += ` AND status = $${params.length}`; }
-  return (await c.query(`SELECT * FROM compliance.remediations WHERE ${where} ORDER BY created_at DESC LIMIT 200`, params)).rows.map(toRemediationDto);
+  let where = 'm.organisation_id = $1';
+  if (status) { params.push(status); where += ` AND m.status = $${params.length}`; }
+  return (await c.query(
+    `SELECT m.*, f.category AS finding_category, f.title AS finding_title, a.id AS assessment_id, a.employment_id, a.period_start, a.period_end,
+            r.id AS employee_id, r.given_name, r.family_name, r.preferred_name
+       FROM compliance.remediations m
+       JOIN compliance.findings f ON f.organisation_id = m.organisation_id AND f.id = m.finding_id
+       JOIN compliance.assessments a ON a.organisation_id = f.organisation_id AND a.id = f.assessment_id
+       JOIN workforce.employments e ON e.organisation_id = a.organisation_id AND e.id = a.employment_id
+       JOIN workforce.employee_records r ON r.organisation_id = e.organisation_id AND r.id = e.employee_record_id
+      WHERE ${where} ORDER BY m.created_at DESC LIMIT 200`, params)).rows.map((r) => ({
+    ...toRemediationDto(r),
+    finding: { category: r.finding_category, title: r.finding_title },
+    assessment: { id: r.assessment_id, employmentId: r.employment_id, periodStart: isoDate(r.period_start), periodEnd: isoDate(r.period_end) },
+    employee: { id: r.employee_id, givenName: r.given_name, familyName: r.family_name, preferredName: r.preferred_name },
+  }));
 }

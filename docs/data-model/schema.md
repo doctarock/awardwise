@@ -301,6 +301,8 @@ instead of in separate `validations` and `change_sets` tables as first proposed.
   refs), `compliance.remediations`.
 * `progression.assessments`, `progression.requirement_status`
   (satisfied/unsatisfied/unknown per requirement, evidence refs).
+> **Built in Milestone 013 (ADR-0028), `0019_payroll.sql`:** `payroll.connections` (with discovered capabilities and saved column mappings), `payroll.sync_runs` (history), `payroll.raw_payloads` (exact bytes, hashed by the database, immutable), `payroll.pay_codes` (category NULL = unmapped, `excluded`, mapped by a person), `payroll.employee_matches`, `payroll.pay_runs` (pointers to the current lines and timesheets sync runs), `payroll.pay_lines` and `payroll.timesheet_entries` (immutable, each citing its payload and line). Mapping status is the pay code's, not stored per line. The original outline follows.
+
 * `payroll.connections`, `payroll.sync_runs`, `payroll.raw_imports`
   (verbatim payloads), canonical `payroll.pay_runs`, `payroll.pay_items`
   (with `pay_code_mapping_status`: unknown codes stay unmapped), `payroll.timesheets`.

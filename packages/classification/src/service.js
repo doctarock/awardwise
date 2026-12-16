@@ -55,6 +55,32 @@ export async function assess(client, instrumentId, asAt, facts) {
   }
 }
 
+/**
+ * What an employer needs to state facts for an award on a date: the duty and
+ * qualification catalogues and the classifications with criteria, from the
+ * rule set in effect (published data only). `criteria` is null when the rule
+ * set records none.
+ */
+export async function criteriaFor(client, instrumentId, asAt) {
+  const version = (await client.query('SELECT * FROM kb.version_as_at($1, $2)', [instrumentId, asAt])).rows[0];
+  if (!version) throw new ClassificationRefusedError({ code: 'version_not_in_effect', message: `No published version of this instrument is in effect on ${asAt}.` });
+  const ruleSet = (await client.query('SELECT * FROM kb.rule_set_as_at($1, $2)', [instrumentId, asAt])).rows[0];
+  if (!ruleSet) throw new ClassificationRefusedError({ code: 'rule_set_not_in_effect', message: `No published rule set of this instrument is in effect on ${asAt}.` });
+  const classes = (await client.query(
+    'SELECT classification_key, title, level_ordinal FROM kb.classifications WHERE instrument_version_id = $1 ORDER BY level_ordinal NULLS LAST, classification_key', [version.id])).rows;
+  const c = ruleSet.definition?.classification;
+  const assessed = new Set((c?.criteria ?? []).map((x) => x.classificationKey));
+  return {
+    version: { id: version.id, label: version.version_label, reviewStatus: version.review_status ?? null },
+    ruleSet: { id: ruleSet.id, label: ruleSet.version_label },
+    criteria: c?.criteria?.length ? {
+      duties: (c.duties ?? []).map(({ code, description, clauseKey }) => ({ code, description, clauseKey })),
+      qualifications: (c.qualifications ?? []).map(({ code, description }) => ({ code, description })),
+    } : null,
+    classifications: classes.map((x) => ({ classificationKey: x.classification_key, title: x.title, levelOrdinal: x.level_ordinal, hasCriteria: assessed.has(x.classification_key) })),
+  };
+}
+
 export async function createRequest(client, organisationId, { employmentId, instrumentId, asAt, facts, note }) {
   const employment = (await client.query('SELECT id FROM workforce.employments WHERE organisation_id = $1 AND id = $2', [organisationId, employmentId])).rows[0];
   if (!employment) throw new ValidationError('The request is invalid.', [{ field: 'employmentId', message: 'is not an employment of this organisation' }]);

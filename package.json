@@ -23,7 +23,9 @@
     "#ai/*": "./packages/ai/src/*",
     "#investigations/*": "./packages/investigations/src/*",
     "#compliance/*": "./packages/compliance/src/*",
-    "#progression/*": "./packages/progression/src/*"
+    "#progression/*": "./packages/progression/src/*",
+    "#employee/*": "./packages/employee/src/*",
+    "#payroll/*": "./packages/payroll/src/*"
   },
   "scripts": {
     "start:api": "node --env-file-if-exists=.env apps/api/src/server.js",

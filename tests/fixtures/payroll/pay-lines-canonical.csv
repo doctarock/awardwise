@@ -1,0 +1,5 @@
+employeeId,employeeName,payRunId,periodStart,periodEnd,paymentDate,payCode,payCodeName,description,units,rate,amount
+E100,SYNTHETIC Alex,PR-2026-32,2026-08-03,2026-08-09,2026-08-12,ORD,Ordinary hours,Ordinary hours,30.0000,25.0000,750.00
+E100,SYNTHETIC Alex,PR-2026-32,2026-08-03,2026-08-09,2026-08-12,SAT,Saturday penalty,Saturday,6.0000,6.2500,37.50
+E100,SYNTHETIC Alex,PR-2026-32,2026-08-03,2026-08-09,2026-08-12,SUPER,Superannuation,Employer super,,,94.31
+E200,SYNTHETIC Sam,PR-2026-32,2026-08-03,2026-08-09,2026-08-12,ORD,Ordinary hours,Ordinary hours,20.0000,25.0000,500.00

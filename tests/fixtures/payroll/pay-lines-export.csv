@@ -1,0 +1,5 @@
+Emp No,Full Name,Pay Period Start,Pay Period End,Date Paid,Earnings Code,Earnings Name,Hours,Rate,Total,Cost Centre
+E100,SYNTHETIC Alex,3/08/2026,9/08/2026,12/08/2026,ORD,Ordinary Time,30,25.00,$750.00,Kitchen
+E100,SYNTHETIC Alex,3/08/2026,9/08/2026,12/08/2026,EVE,Evening Loading,4,2.50,$10.00,Kitchen
+E100,SYNTHETIC Alex,3/08/2026,9/08/2026,12/08/2026,EVE,Evening Loading reversal,-2,2.50,-$5.00,Kitchen
+E300,"SYNTHETIC Lee, Jr",3/08/2026,9/08/2026,12/08/2026,ORD,Ordinary Time,"1,000",1.00,"$1,000.00",Front

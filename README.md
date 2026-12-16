@@ -37,6 +37,25 @@ both employers and employees.
 * Predicts what an award change means for each employee, with evidence and an audit trail.
 * Runs on a separate local service with local models only.
 
+**Employer portal**
+* One place to run the workforce: a dashboard of what needs attention, employee records, classification review, pay assessments, remediation and user roles.
+* Screens follow each person's role.
+* Bulk employee import from CSV, checked in full before anything is saved.
+* CSV reports, made safe to open in a spreadsheet, with every download recorded in the audit log.
+
+**Employee portal**
+* Your own work records, wherever you work: each employer's record of you, your classification and why, and progression to the next level.
+* What your award entitles you to, from the award data, with every rate citing its clause; gaps are shown, never guessed.
+* Pay checks your employer chooses to share, with the hours and pay recorded and how the minimum was calculated.
+* Raise a dispute about your pay, classification or entitlements; your employer answers it.
+* Download all your records, to keep or take with you.
+
+**Payroll data (read-only)**
+* Import pay runs from any payroll system's CSV export: map its columns once, check the file, then import it all or nothing.
+* The exact file is kept, with its hash, and every import is in the history.
+* Each pay code is mapped once to what it pays for; a new code is flagged and never guessed.
+* Assess a whole pay run from the imported hours and pay, with where every figure came from recorded.
+
 **Employers and employees**
 * Each employer's data is kept separate by PostgreSQL row level security.
 * Employees are invited by their employer, claim and verify their record, then see their own data.
@@ -44,7 +63,7 @@ both employers and employees.
 * In-app notifications, plus email through any SMTP provider (SES, Postmark, SendGrid, Mailgun, Resend, Microsoft 365).
 * Email verification and password reset.
 
-> **Status:** early development. Milestones 001 to 010 are complete; next is the employer portal (011).
+> **Status:** early development. Milestones 001 to 012 are complete. Payroll integrations (013) are built except a first live provider, which waits for an account to verify its API against.
 > Only one real award (MA000001) has been checked against hand-worked cases, and no model has been evaluated for classification suggestions.
 > Nothing AwardWise produces is legal advice. See [BUILD_STATUS.md](BUILD_STATUS.md).
 

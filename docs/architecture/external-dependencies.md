@@ -70,7 +70,7 @@ tested against the provider's current API.
 | MYOB | Employees, pay history | Which MYOB products expose payroll data via API, and access requirements | 🔍 013 |
 | Employment Hero (incl. the former KeyPay payroll platform) | Employees, pay runs, pay categories, timesheets, leave balances | Current API product names and endpoints after the KeyPay rebrand, auth model, partner terms | 🔍 013 |
 | Deputy | Rosters, timesheets, employee details | API auth, data available per plan, webhook support | 🔍 013 |
-| CSV import (any system) | Fallback for all of the above | — (we define the format) | Planned 013 |
+| CSV import (any system) | Pay lines and timesheets, through a column mapping (ADR-0028) | — (we define the canonical fields) | ✅ 013 |
 
 ## Platform services (later milestones)
 

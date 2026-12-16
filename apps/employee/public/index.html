@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>AwardWise — My work</title>
+  <link rel="stylesheet" href="/portal/portal.css">
+  <script type="module" src="/my/js/main.js"></script>
+</head>
+<body>
+  <a class="skip" href="#app">Skip to content</a>
+  <header class="top">
+    <a class="brand" href="#/">AwardWise <span>My work</span></a>
+    <nav id="user-nav" class="user-nav" hidden>
+      <a href="/account/#/notifications">Notifications <span id="unread" class="count" hidden></span></a>
+      <a href="/portal/" id="nav-portal" hidden>Employer portal</a>
+      <a href="/account/#/account">Account</a>
+      <span id="whoami" class="muted"></span>
+      <button id="logout" type="button" class="link">Sign out</button>
+    </nav>
+  </header>
+  <div class="layout">
+    <nav id="side" class="side" aria-label="Sections" hidden></nav>
+    <div class="content">
+      <div id="flash" role="status" aria-live="polite"></div>
+      <main id="app" tabindex="-1"><p class="muted">Loading…</p></main>
+    </div>
+  </div>
+</body>
+</html>

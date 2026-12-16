@@ -60,7 +60,7 @@ function audit(ctx, action, targetType, targetId, details) {
   });
 }
 
-export function registerOrganisationRoutes(define) {
+export function registerOrganisationRoutes(define, { catalog }) {
   // ---- organisations
   define({
     method: 'GET', path: '/api/v1/organisations', auth: 'user',
@@ -82,7 +82,11 @@ export function registerOrganisationRoutes(define) {
 
   define({
     method: 'GET', path: '/api/v1/organisations/:orgId', auth: 'organisation', permission: P.ORGANISATION_READ,
-    handler: async (ctx) => ok(toOrganisationDto({ ...(await getOrganisation(ctx.db, ctx.organisationId)), role_key: ctx.membership.role_key })),
+    // myPermissions lets a portal show only what the member can use; the API still checks every request.
+    handler: async (ctx) => ok({
+      ...toOrganisationDto({ ...(await getOrganisation(ctx.db, ctx.organisationId)), role_key: ctx.membership.role_key }),
+      myPermissions: catalog.permissionsFor(ctx.membership.role_key),
+    }),
   });
 
   define({

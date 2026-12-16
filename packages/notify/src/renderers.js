@@ -55,8 +55,12 @@ async function linkContext(c, linkId) {
   )).rows[0];
 }
 
-const employerPage = (organisationId) => `/account/#/organisations/${organisationId}`;
-const EMPLOYERS_PAGE = '/account/#/employers';
+// The employer portal's claims and requests page (Milestone 011).
+const employerPage = (organisationId) => `/portal/#/o/${organisationId}/people`;
+// The employee portal (Milestone 012).
+const EMPLOYERS_PAGE = '/my/#/employers';
+const MY_DISPUTES_PAGE = '/my/#/requests';
+const myPayCheck = (assessmentId) => `/my/#/pay/${assessmentId}`;
 
 export const RENDERERS = {
   // ---------------------------------------------------------------- Milestone 007 (ADR-0014)
@@ -146,6 +150,57 @@ export const RENDERERS = {
       body: accepted ? 'Their record has been updated.' : 'The reason is on your employers page.',
       link: EMPLOYERS_PAGE,
     }];
+  },
+
+  // ---------------------------------------------------------------- Milestone 012 (ADR-0027)
+
+  'workforce.dispute_raised': async ({ c, event }) => {
+    const d = (await c.query(
+      `SELECT d.organisation_id, d.raised_by, d.status, u.display_name FROM workforce.disputes d
+         JOIN identity.users u ON u.id = d.raised_by WHERE d.id = $1`,
+      [event.payload.disputeId],
+    )).rows[0];
+    if (!d || d.status !== 'open') return [];
+    return [{
+      kind: 'workforce.dispute_raised',
+      recipients: await memberRecipients(c, d.organisation_id, 'employees.manage', d.raised_by),
+      title: `${d.display_name} raised a dispute about their employment`,
+      body: 'Read what they say, look into it, then answer: agreed, partly agreed or not agreed, with your response. They see your answer.',
+      link: employerPage(d.organisation_id),
+    }];
+  },
+
+  'workforce.dispute_resolved': async ({ c, event }) => {
+    const d = (await c.query(
+      `SELECT d.raised_by, d.outcome, coalesce(o.trading_name, o.legal_name) AS organisation_name FROM workforce.disputes d
+         JOIN tenancy.organisations o ON o.id = d.organisation_id WHERE d.id = $1`,
+      [event.payload.disputeId],
+    )).rows[0];
+    if (!d) return [];
+    const said = { agreed: 'agreed with', partly_agreed: 'partly agreed with', not_agreed: 'did not agree with' }[d.outcome] ?? 'answered';
+    return [{
+      kind: 'workforce.dispute_resolved',
+      recipients: [d.raised_by],
+      title: `${d.organisation_name} ${said} your dispute`,
+      body: 'Their response is on your requests page. If you are not satisfied, you can raise it again or seek advice.',
+      link: MY_DISPUTES_PAGE,
+    }];
+  },
+
+  'compliance.assessment_shared': async ({ c, event }) => {
+    const out = [];
+    for (const linkId of event.payload.linkIds ?? []) {
+      const l = await linkContext(c, linkId);
+      if (!l || l.status !== 'verified') continue;
+      out.push({
+        kind: 'compliance.assessment_shared',
+        recipients: [l.user_id],
+        title: `${l.organisation_name} shared a pay check with you`,
+        body: 'It compares what you were paid for a pay period with the minimum under your award, as AwardWise calculates it. You can read it and raise a dispute if something is wrong.',
+        link: myPayCheck(event.payload.assessmentId),
+      });
+    }
+    return out;
   },
 
   'personal.evidence_shared': async ({ c, event }) => {

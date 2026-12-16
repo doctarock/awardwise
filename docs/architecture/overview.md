@@ -78,7 +78,7 @@ tables; they call each other's public functions or react to outbox events.
 | 8 | Pay calculation & reconciliation | `compliance` (calc) | Expected-pay computation vs actual pay items | 009 |
 | 9 | Compliance assessments | `compliance` | Assessments with pinned rules, five finding categories, remediation, reassessment on rule change (ADR-0020) | 009 ✅ |
 | 10 | Employee progression | `progression` | Progression structures as rule data, eligibility, determinable dates, evidence reviews (ADR-0021) | 010 ✅ |
-| 11 | Payroll integrations | `payroll` + `integrations/*` | Canonical payroll model, CSV import, read-only provider connectors | 013 |
+| 11 | Payroll integrations | `payroll` (ADR-0028) | Canonical payroll model, CSV import with mapping, raw payloads, pay code mapping, capability discovery; read-only provider connectors once verified | 013 🟡 |
 | 12 | Notifications | `notify` | In-app notification board and email from outbox events; email links ✅ (ADR-0013) | 007 |
 | 13 | Subscription billing | `billing` | Plans, versions, entitlements, billing-provider abstraction, webhooks | 014 |
 | 14 | Administration & audit | `admin`, `audit` | Audit events, row history, access history ✅; admin console (003+) | 002 / 003+ |
@@ -94,13 +94,14 @@ awardwise/
 │   ├── api/src/            HTTP entry point, app assembly, route modules        ✅
 │   ├── worker/src/         worker entry point, handler/subscription registry   ✅
 │   ├── site/public/        public landing page (static)                        ✅
-│   ├── employer/           employer portal (static HTML/CSS/JS)                 011
-│   ├── employee/           employee portal                                      012
+│   ├── portal/public/      employer portal (static HTML/CSS/JS modules)        ✅
+│   ├── account/public/     personal account: sign-in, notifications, invitations ✅
+│   ├── employee/public/    employee portal ("My work", /my/)                   ✅
 │   └── admin/public/       knowledgebase administration console                ✅
 ├── packages/
 │   ├── platform/src/       shared kernel (see table above)                     ✅
 │   └── <domain>/src/       one package per domain, added when implemented
-├── integrations/           external source and payroll connectors              004, 013
+├── integrations/           external source connectors (payroll connectors live in packages/payroll) 004
 ├── database/
 │   ├── migrations/         NNNN_name.sql, forward-only, checksummed            ✅
 │   ├── seeds/              reference data (verified legal data only)            003

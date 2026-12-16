@@ -1,6 +1,6 @@
 # AwardWise build status
 
-_Last updated: 2026-11-30 (OpenAI-compatible AI provider, provider settings and product-owner decisions, ADR-0025)_
+_Last updated: 2026-12-11 (Milestone 013: payroll data, ADR-0028; first live provider pending)_
 
 ## Milestones
 
@@ -419,17 +419,203 @@ Decisions in [ADR-0014](docs/decisions/0014-employment-links-and-personal-record
 
 **Not built in 007 (recorded in ADR-0014):** effective-dated employment terms (need classifications, Milestone 008); claiming by organisation code; encrypted personal profile fields (Milestone 015); the full employer and employee portals (Milestones 011 and 012).
 
-## Current milestone
-**Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+### ✅ Milestone 011 — Employer portal
+Decisions in [ADR-0026](docs/decisions/0026-employer-portal.md). No migration.
+* **The portal** (`/portal/`, `apps/portal/public`): vanilla ES modules split by area, strict CSP, DOM built with `textContent`.
+  * **Organisations:** choose or create one. Each page is `#/o/<orgId>/<page>`.
+  * **Navigation:** only the sections the member's role can use.
+  * **Dashboard:** what needs attention, with counts for workforce, classification, compliance by category, and remediation with amounts.
+  * **Workforce:**
+    * current, future, ended or all employments, or employees without one; search; "only without a classification";
+    * add employees; import from CSV; export.
+  * **Employee page:**
+    * details and edit; the AwardWise account and invitation;
+    * per employment: edit, classification requests, assessments and progression (record competency and qualification reviews);
+    * add an employment.
+  * **Claims & requests:** moved from the account app (claims, corrections, connected accounts, invitations with revoke, shared evidence).
+  * **Classification:**
+    * requests by status;
+    * a new request in two steps: employment, award and date, then coded facts from the award's catalogues ("not known" stays unknown), with a candidates preview;
+    * the request page: candidates with every requirement, a labelled AI suggestion on request, and decisions (confirm, ask for evidence, reject, withdraw).
+  * **Compliance:**
+    * assessments filtered by result;
+    * a new assessment: a shift table with overnight shifts and unpaid breaks, itemised pay, public holidays, and a JSON mode for allowance claims;
+    * the assessment page: findings in ADR-0020 wording, the provisional note for unreviewed data, comparison by category, what a reassessment changed, reassessing, and the inputs and calculation lines on demand;
+    * remediation opened from a finding.
+  * **Remediation:** by status, with the employee, finding and period; start, resolve or dismiss.
+  * **Reports:** CSV downloads.
+  * **Users & roles:** add, change role, suspend, reinstate or remove; the roles explained.
+  * **Organisation:** details and workplaces (add, archive, restore).
+  * **Audit log:** the latest 100 events.
+* **API** (OpenAPI v0.15.0, 145 paths):
+  * `GET /organisations/:orgId` adds `myPermissions`;
+  * `GET …/dashboard` and `GET …/employments` (read models gated by permission);
+  * `GET …/classification/criteria`;
+  * `POST …/employees/import` (all or nothing, `dryRun`);
+  * `GET …/reports/{workforce,assessments,remediations}.csv`;
+  * the remediation listing now carries its finding, assessment and employee.
+* **Platform:**
+  * `#platform/csv.js`: RFC 4180 reading, refusing malformed quoting; writing that neutralises formulas;
+  * `RawResponse` / `attachment()`: non-JSON bodies sent after the commit.
+* **Every report download is audited** (`report.exported`), and an import is audited once (`employees.imported`).
+* **Account app:**
+  * its organisation page now redirects to the portal, and its header links to the portal for members;
+  * employer notifications (claims, corrections, shared evidence) link to the portal's claims page.
 
-## Test results (2026-11-25, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
+**Exit criteria met:** acceptance tests of the core employer flows (`tests/integration/employer-portal.test.js`, 13 tests):
+* set-up and roles;
+* import: check, refusal with nothing written, success, duplicates; only a managing role may import;
+* the workforce overview and its filters;
+* the dashboard as data changes;
+* classification: catalogues, request, decision by a person;
+* an assessment with a discrepancy;
+* remediation through to resolved;
+* reports: attachment headers, gating, audit, a formula exported as text;
+* another organisation sees none of it (404), and signed-out requests are refused.
+
+The same file checks the served assets and the CSP, and that no view writes markup from data. Unit tests cover the CSV reader and writer and the import plan.
+
+**Browser check** (headless Chrome over the DevTools protocol, dev database, API on the current code, SYNTHETIC data):
+* signed in; CSV import (problems shown, then a clean import);
+* a name containing `<img onerror>` was displayed as text;
+* the workforce filters, the employee page, the classification first step, an assessment from the shift table (missing information, as there was no classification), the calculation detail, and every section page;
+* a report download, the dark theme, phone width (no sideways scroll), an unknown organisation, and signing out.
+
+No JS exceptions, console errors or dialogs. The only failed requests were expected:
+* the browser's `/favicon.ico` 404 (predates this milestone);
+* the progression refusal for an unclassified employment, shown as text;
+* the 404 for the unknown organisation.
+
+**Defects found in the browser check and fixed:**
+* a message shown just before navigating (for example "Imported 3 employees") was cleared by the router. Messages for the next page are now queued;
+* the assessment trigger showed the raw value "employer". Only reassessments are now described.
+
+**Not built (ADR-0026):**
+* bulk invitations, bulk classification and payroll import (Milestone 013);
+* paging in the portal's lists;
+* employer notifications for reassessments that change a result.
+
+### ✅ Milestone 012 — Employee portal
+Decisions in [ADR-0027](docs/decisions/0027-employee-portal.md). Migration `0018_employee_portal`.
+* **The portal** (`/my/`, "My work", `apps/employee/public`): it reuses the employer portal's UI kit and stylesheet, with the same strict CSP, and the DOM is built with `textContent`.
+  * **Home:** what needs attention (classification evidence requested, shared pay checks with a discrepancy, claims waiting), where you work, at a glance.
+  * **Employers:** each link and its status, the employer's record of you, employments, correction requests, and leaving.
+  * **Employment:**
+    * the classification in force and why, with the history of decisions;
+    * entitlements as at any date;
+    * progression;
+    * the pay checks shared for this employment;
+    * raising a dispute.
+  * **Entitlements:** minimum rates, the ordinary hourly rate and how it is derived, casual loading, penalty windows, overtime tiers, minimum engagement and allowances. Each cites its clause. What the rules do not calculate, and any gaps, are said plainly. Provisional data is flagged.
+  * **Pay checks:**
+    * the list, and each check: result, findings in ADR-0020 wording, remediation status (not the employer's notes);
+    * by kind of pay, the hours and pay recorded, and the calculation lines;
+    * disputing a check.
+  * **Requests & disputes:** disputes with the employer's answer, correction requests, and withdrawing either.
+  * **Qualifications & evidence:** moved from the account app.
+  * **Downloads:** all my records (JSON), employments (CSV) and pay checks (CSV).
+* **Database** (`0018`):
+  * the employee reads, over a verified link only: classification requests and decisions, the workplaces of their own employments, and shared assessments with their findings and remediation;
+  * `compliance.assessment_releases`: append-only, the sharer stamped, carried automatically to reassessments;
+  * `workforce.disputes`: raised over the person's own verified link, answered by another member, final once closed.
+* **API** (OpenAPI v0.16.0, 161 paths):
+  * `/me`: `dashboard`, `employments`, `employments/:id` with `entitlements` and `progression`, `assessments`, `disputes` (raise, list, withdraw), and the three `reports`;
+  * employer: `POST …/assessments/:id/share`, `GET …/disputes`, `POST …/disputes/:id/resolve`;
+  * assessments carry `sharedWithEmployee`, and the employer dashboard counts `openDisputes`.
+* **Entitlements** (`packages/rules/src/entitlements.js`, pure): from pay components and the rule set only, with the same component selection and rate derivation as the evaluator.
+* **Notifications:**
+  * `workforce.dispute_raised` (employer) and `workforce.dispute_resolved` (employee);
+  * `compliance.assessment_shared` (employee; also on a member's reassessment of a shared check);
+  * the person's links now point into `/my/`.
+* **Employer portal:**
+  * disputes, with answers, on Claims, requests & disputes, and on the dashboard;
+  * "Share with the employee" and a shared marker on the assessment page;
+  * the decision form says the employee sees the reason.
+* **Account app:** Employers and My records redirect to `/my/`; after accepting an invitation the person lands there.
+
+**Exit criteria met** (`tests/integration/employee-portal.test.js`, 16 tests):
+* **Every employer route refuses a verified employee.** All 32 write routes and every read route answer 404 (not a member), and a fingerprint of every employer table is unchanged.
+* **The database refuses too.** The employee's own context cannot update, insert or delete any employer table (employee records, employments, decisions, remediation, shares, reviews, or answering their own dispute).
+* **The core flows are covered:**
+  * invitation, claim and verification; the dashboard and employment;
+  * a request for evidence, then confirmation;
+  * entitlements traced to components and clauses; progression;
+  * a pay check invisible until shared, then shared, notified, read, reassessed and shared again;
+  * remediation status without notes;
+  * disputes raised, withdrawn and answered, with notifications;
+  * downloads, audited;
+  * another person sees nothing, and leaving ends the view.
+
+**Also:**
+* `tests/security/employee-portal.test.js` (10) tests the policies and guards directly, and the isolation suite covers both new tables.
+* `tests/unit/entitlements.test.js` (5) tests the entitlements function.
+
+**Browser check** (headless Chrome over the DevTools protocol, dev database, API on the current code, a SYNTHETIC award published by four eyes):
+* signed in as the employee; home; employers;
+* the employment page: a markup probe in the position title and the employer name was shown as text;
+* entitlements as at another date; the pay check list and page (no employer note, no forbidden wording);
+* a dispute raised from the pay check; a qualification added; a download;
+* the dark theme, phone width (no sideways scroll), an unknown pay check;
+* signed in as the employer: the dispute answered, and the shared marker on the assessment.
+
+No JS exceptions, console errors or dialogs. The only failed requests were expected: the browser's `/favicon.ico` 404, and the progression refusal for a date before the classification (shown as text).
+
+**Defects found in the browser check and fixed:**
+* the progression section printed "null" (the DOM's `replaceChildren` writes null as text);
+* negative amounts read "$-5.00", now "−$5.00" (the shared kit, so the employer portal benefits);
+* the employer page heading still said "Claims & requests".
+
+**Not built (ADR-0027):**
+* notifying the employee when a rule-change reassessment carries a share;
+* evidence attached to a dispute;
+* a second round on a dispute;
+* withdrawing a share;
+* an employee's own pay check from their own records.
+
+### 🟡 Milestone 013 — Payroll integrations (all but a first live provider)
+Decisions in [ADR-0028](docs/decisions/0028-payroll-data.md). Migration `0019_payroll`. Package `packages/payroll`.
+* **Read-only:** data comes in from payroll; nothing is written to a payroll system. Employees see none of it.
+* **Database** (schema `payroll`, eight tables, all under tenant RLS):
+  * connections; sync runs (history); raw payloads (the exact bytes, hashed by the database, never changed even by the schema owner);
+  * pay codes (unmapped until a person maps them; never created mapped); employee matches;
+  * pay runs, pointing at the imports whose lines and timesheets are current; pay lines and timesheet entries, immutable, each citing its payload and line.
+* **CSV import** through a column mapping, for pay lines and timesheets:
+  * all or nothing, with a check that reports every problem by line and field;
+  * DD/MM/YYYY or ISO dates, 24-hour times with overnight shifts, break times (not minutes), amounts never rounded;
+  * a re-import of a pay run replaces its rows and keeps the earlier ones and the earlier file;
+  * the mapping that worked is saved for the next file.
+* **Pay code mapping** to an assessment category or `excluded` (super, tax, reimbursements), by a person, stamped and in row history.
+* **Employee matching** by employee number when one employment fits; otherwise by a person.
+* **Assessing a pay run:** each matched employment through the ADR-0020 path; an unmapped code, no match, a period over 62 days or a code below zero stops that employment only. The snapshot records the source (pay run, sync runs, payload hashes, the mapping used).
+* **Connectors and capability discovery:** a connector declares capabilities; discovery reports what the source allows, never claiming an undeclared capability or a failed probe. Only the CSV connector exists.
+* **API** (OpenAPI v0.17.0, 177 paths): 18 routes under `/organisations/:orgId/payroll/…`; permissions `payroll.read` and `payroll.manage`. The dashboard counts unmapped codes and unmatched employees.
+* **Employer portal:** a Payroll section: connections; a connection page (what it reads, pay codes, employees, pay runs, import history with each file to download); an import page with column mapping; a pay run page with per-employee blockers and an Assess action.
+
+**Exit tests:**
+* **Import fixtures:** SYNTHETIC files in `tests/fixtures/payroll` (canonical and export shapes).
+* **Capability discovery:** `tests/unit/payroll.test.js` (17 tests, including an HTTP-probed stand-in connector, an undeclared capability and a failed discovery).
+* **Raw payload preservation:** the file downloads byte for byte; its hash is the database's; the earlier file survives a replacing import; changes are refused.
+* `tests/integration/payroll.test.js` (18 tests) drives the whole flow over HTTP. `tests/security/payroll.test.js` (10) tests the guards; the isolation suite covers all eight tables; the employee-portal exit test covers the new routes.
+
+**Browser check** (headless Chrome, dev database migrated to 0019, SYNTHETIC award and data): connect; import pay lines through a mapping (check, then import); import timesheets with no mapping; the pay run's blockers; map codes; match an employee by hand; assess (a $5.00 discrepancy shown as "−$5.00", an unclassified casual shown as missing information); the dashboard; dark theme; phone width; disconnect. A markup probe in employee and pay code names showed as text. No JS exceptions, console errors or dialogs; the only failed request was the expected `/favicon.ico` 404.
+
+**Defects found in the browser check and fixed:** the import page scrolled sideways on a phone (a long select option; grid items and selects now shrink); capabilities showed raw keys, now labels in a fixed order.
+
+**Not built (ADR-0028):**
+* **a first live provider**: needs a choice (Employment Hero, Xero, MYOB, Deputy) and an account or sandbox to verify its current API; its credentials need encryption at rest;
+* public holidays from payroll data; break minutes without times; leave modelling; payroll data retention and deletion (015).
+
+## Current milestone
+**Milestone 013** (payroll data, ADR-0028) is built except a first live provider: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+
+## Test results (2026-12-11, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
 
 | Suite | Command | Tests | Result |
 |---|---|---|---|
-| Unit (incl. parser regression fixtures; SMTP client against a local test server) | `npm run test:unit` | 213 | ✅ 213 pass |
-| Integration (real DB and HTTP; local fixture server, no live network) | `npm run test:integration` | 208 | ✅ 208 pass |
-| Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records) | `npm run test:security` | 144 | ✅ 144 pass |
-| Syntax | `npm run check` | 115 files | ✅ |
+| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements) | `npm run test:unit` | 246 | ✅ 246 pass |
+| Integration (real DB and HTTP; local fixture server, no live network; employer and employee portal acceptance; payroll) | `npm run test:integration` | 255 | ✅ 255 pass |
+| Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records, employee access, sharing and disputes; payroll guards) | `npm run test:security` | 164 | ✅ 164 pass |
+| Syntax | `npm run check` | 204 files | ✅ |
 
 **Milestone 007 verification:**
 * **Mutation checks**, each caught and then reverted:
@@ -543,7 +729,7 @@ Decisions in [ADR-0014](docs/decisions/0014-employment-links-and-personal-record
 * Signed-out users see the login screen.
 
 ## Architectural decisions
-[docs/decisions/](docs/decisions/README.md): 0001–0006 (foundation), 0007 RLS allow-list, 0008 sessions, 0009 knowledgebase versioning, immutability and provenance, 0010 ingestion system actor and outbound request policy, 0011 extraction, validation and quarantine (ingest role reads published content), **0012 co-signed automatic publication**, **0013 notifications and email**, **0014 employment links and personal records**, **0015 FWC MAPD award bundles, parser and `as_stated` rates**, **0016 decimal arithmetic**, **0017 rules engine**, **0018 classification**, **0019 investigations of award changes**, **0020 compliance assessments**, **0021 progression**.
+[docs/decisions/](docs/decisions/README.md): 0001–0006 (foundation), 0007 RLS allow-list, 0008 sessions, 0009 knowledgebase versioning, immutability and provenance, 0010 ingestion system actor and outbound request policy, 0011 extraction, validation and quarantine (ingest role reads published content), **0012 co-signed automatic publication**, **0013 notifications and email**, **0014 employment links and personal records**, **0015 FWC MAPD award bundles, parser and `as_stated` rates**, **0016 decimal arithmetic**, **0017 rules engine**, **0018 classification**, **0019 investigations of award changes**, **0020 compliance assessments**, **0021 progression**, 0022–0025 (unreviewed publication, generated rules, real-award verification, providers), **0026 employer portal**, **0027 employee portal**, **0028 payroll data**.
 
 ## Outstanding work
 * **Sources, the remainder:**
@@ -575,7 +761,7 @@ Decisions in [ADR-0014](docs/decisions/0014-employment-links-and-personal-record
 * Notification emails go only to verified addresses. Accounts created before 2026-11-25 are unverified until their owner asks for a link on the account page.
 * SMTP is not transactional: a crash between acceptance and recording can send one duplicate email.
 * Staff cannot see each other's names (identity RLS), so policies show "you" or a short user id.
-* The account page's header lists every organisation the person belongs to; with many it wraps. The employer portal (011) will replace it.
+* The employer portal's organisation switcher is a single list; with many organisations it is long. The account header now shows one "Employer portal" link instead of every organisation.
 * Personal evidence is never deleted by the application (only archived); deletion belongs to Milestone 015.
 * All limitations listed for 001–002 still apply (enumeration via registration, in-memory global rate limit, no CI, etc.).
 
@@ -589,4 +775,8 @@ Decisions in [ADR-0014](docs/decisions/0014-employment-links-and-personal-record
 4. **After every MA000001 publication:** run `npm run verify:real-awards`. Add cases to `tests/real-awards` for new awards as they are published.
 5. **Investigations:** start the service (`npm run awardwise:service` in Evidence Desk) with a shared token, and set `INVESTIGATION_SERVICE_URL` and `INVESTIGATION_SERVICE_TOKEN` in AwardWise's `.env`. Optionally choose a local Ollama model and evaluate it on SYNTHETIC cases before relying on its judgments.
    * The classification AI suggestions (ADR-0018) could use the same local service; that is not built.
-6. **Next in order:** Milestone 011 (employer portal: dashboard, workforce, classification review, compliance, remediation, reports, users and roles, bulk operations). It is the first full user interface over the APIs of 002–010.
+6. **Try the employer portal** at `/portal/` (sign in, create or choose an organisation). Real classification needs criteria in the award's rule set; MA000001's generated rule set has none, so the portal explains that instead of listing candidates.
+7. **Try the employee portal** at `/my/`. An employee sees a pay check only after the employer shares it from the assessment page (final; a reassessment stays shared).
+8. **Try payroll import** at `/portal/` → Payroll: connect a CSV source, import a pay run export, map its pay codes, then assess the pay run.
+9. **Product owner decision for 013:** which payroll provider to connect first (Employment Hero, Xero, MYOB or Deputy), and an account or sandbox to verify its current API against. Until then only CSV import is offered.
+10. **Next in order:** Milestone 014 (billing), or finish 013's provider first once an account is available.

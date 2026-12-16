@@ -5,6 +5,7 @@
  *   GET  /organisations/:orgId/assessments[?employmentId&status]
  *   GET  /organisations/:orgId/assessments/:id[?full=true]             findings, remediation, changes (and input/result)
  *   POST /organisations/:orgId/assessments/:id/reassess                same input, the rules in effect now
+ *   POST /organisations/:orgId/assessments/:id/share                   share with the employee (ADR-0027; final)
  *   POST /organisations/:orgId/findings/:findingId/remediation         open remediation for a discrepancy
  *   POST /organisations/:orgId/remediations/:id/{start,resolve,dismiss}
  *   GET  /organisations/:orgId/remediations[?status]
@@ -64,7 +65,19 @@ export function registerComplianceRoutes(define) {
     handler: async (ctx) => {
       const a = await compliance.reassess(ctx.db, ctx.organisationId, id(ctx.params.assessmentId), { trigger: 'manual_reassessment' });
       await audit(ctx, 'compliance.assessment.reassessed', 'compliance_assessment', a.id, { previousAssessmentId: a.supersedes_id, overall: a.overall_category });
-      return created(await compliance.getAssessment(ctx.db, ctx.organisationId, a.id));
+      const full = await compliance.getAssessment(ctx.db, ctx.organisationId, a.id);
+      // A reassessment of a shared assessment is shared by the database (0018); tell the employee.
+      if (full.sharedWithEmployee) await compliance.notifyShared(ctx.db, ctx.organisationId, a.id, a.employment_id);
+      return created(full);
+    },
+  });
+
+  define({
+    method: 'POST', path: `${org}/assessments/:assessmentId/share`, auth: 'organisation', permission: P.COMPLIANCE_MANAGE,
+    handler: async (ctx) => {
+      const r = await compliance.shareAssessment(ctx.db, ctx.organisationId, id(ctx.params.assessmentId));
+      if (r.created) await audit(ctx, 'compliance.assessment.shared', 'compliance_assessment', r.assessment.id, { employmentId: r.assessment.employmentId });
+      return r.created ? created(r.assessment) : ok(r.assessment);
     },
   });
 

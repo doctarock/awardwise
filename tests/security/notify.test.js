@@ -37,6 +37,8 @@ const NOTIFY_COLUMN_PRIVILEGES = {
   'tenancy.memberships:SELECT': ['organisation_id', 'role_key', 'status', 'user_id'],
   'tenancy.organisations:SELECT': ['id', 'legal_name', 'status', 'trading_name'],
   'workforce.change_requests:SELECT': ['id', 'organisation_id', 'requested_by', 'status'],
+  // Milestone 012: addressing disputes (never their statement or response).
+  'workforce.disputes:SELECT': ['id', 'organisation_id', 'outcome', 'raised_by', 'status'],
   'workforce.employment_links:SELECT': ['closed_by', 'id', 'organisation_id', 'status', 'user_id'],
   'workforce.invitations:SELECT': ['accepted_at', 'created_at', 'created_by', 'email', 'expires_at', 'id', 'organisation_id', 'revoked_at', 'sent_at'],
   'workforce.invitations:UPDATE': ['sent_at', 'token_hash'],
@@ -121,7 +123,7 @@ describe('the notify role', () => {
     assert.equal(await deniedCode(asNotify((c) => c.query('SELECT output FROM ingest.extractions'))), '42501');
     // Of the employer's data: who may be addressed, never the content of a request or invitation token.
     for (const col of ['workforce.change_requests:proposed_value', 'workforce.change_requests:current_value', 'workforce.invitations:token_hash',
-      'workforce.employment_links:decision_note', 'tenancy.organisations:abn']) {
+      'workforce.employment_links:decision_note', 'tenancy.organisations:abn', 'workforce.disputes:statement', 'workforce.disputes:response']) {
       const [table, column] = col.split(':');
       assert.equal(await deniedCode(asNotify((c) => c.query(`SELECT ${column} FROM ${table} LIMIT 1`))), '42501', col);
     }

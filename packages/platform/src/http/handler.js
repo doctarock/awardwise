@@ -11,7 +11,7 @@
  */
 import { AppError, MethodNotAllowedError, NotFoundError, RateLimitedError } from '../errors.js';
 import { readJson, readRawBody } from './body.js';
-import { HttpResponse, errorBody, ok, sendJson } from './responses.js';
+import { HttpResponse, RawResponse, errorBody, ok, sendJson } from './responses.js';
 import { applySecurityHeaders, clientIp, resolveRequestId, securityHeaders } from './security.js';
 import { serveStatic } from './static.js';
 
@@ -97,6 +97,13 @@ export function createHttpHandler({ router, logger, config, rateLimiter, staticR
         let result = await match.route.handler(ctx);
         if (res.writableEnded) return; // handler streamed its own response
         if (!(result instanceof HttpResponse)) result = ok(result ?? null);
+        if (result instanceof RawResponse) {
+          res.statusCode = result.status;
+          for (const [k, v] of Object.entries({ 'cache-control': 'no-store', ...result.headers })) res.setHeader(k, v);
+          res.setHeader('content-length', Buffer.byteLength(result.raw));
+          res.end(req.method === 'HEAD' ? undefined : result.raw);
+          return;
+        }
         sendJson(res, result.status, result.body, { 'cache-control': 'no-store', ...result.headers });
         return;
       }

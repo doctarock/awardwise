@@ -20,6 +20,8 @@ export const PERMISSIONS = Object.freeze({
   INVESTIGATIONS_MANAGE: 'investigations.manage',
   COMPLIANCE_READ: 'compliance.read',
   COMPLIANCE_MANAGE: 'compliance.manage',
+  PAYROLL_READ: 'payroll.read',
+  PAYROLL_MANAGE: 'payroll.manage',
 });
 
 export const ROLES = Object.freeze(['owner', 'admin', 'hr_manager', 'payroll_officer', 'auditor']);

@@ -52,6 +52,19 @@ export const NOTIFICATION_KINDS = Object.freeze({
     audience: 'personal', email: true,
     label: 'An employer accepted or declined your correction request',
   },
+  // Milestone 012 (ADR-0027).
+  'workforce.dispute_raised': {
+    audience: 'organisation', permission: 'employees.manage', email: true,
+    label: 'An employee raised a dispute about their employment',
+  },
+  'workforce.dispute_resolved': {
+    audience: 'personal', email: true,
+    label: 'An employer answered your dispute',
+  },
+  'compliance.assessment_shared': {
+    audience: 'personal', email: true,
+    label: 'An employer shared a pay check with you',
+  },
 });
 
 export function isKind(kind) {

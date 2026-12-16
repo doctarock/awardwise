@@ -2,6 +2,7 @@
  * Classification routes (Milestone 008, ADR-0018), in an organisation's context.
  *
  *   POST /organisations/:orgId/classification/assess           assess facts (nothing stored)
+ *   GET  /organisations/:orgId/classification/criteria         duty and qualification catalogues for an award on a date
  *   GET  /organisations/:orgId/classification-requests         list
  *   POST /organisations/:orgId/classification-requests         create (facts + pinned assessment)
  *   GET  /organisations/:orgId/classification-requests/:id     request, decisions, AI suggestions
@@ -51,6 +52,15 @@ export function registerClassificationRoutes(define) {
       const input = validate(rest, FACTS_SHAPE);
       const { assessment, version } = await cls.assess(ctx.db, input.instrumentId, input.asAt, factsOf(body));
       return ok({ ...assessment, kbReviewStatus: version.review_status });
+    },
+  });
+
+  define({
+    // The catalogues an employer states facts from (published rule data). Milestone 011.
+    method: 'GET', path: `${org}/classification/criteria`, auth: 'organisation', permission: P.CLASSIFICATION_READ,
+    handler: async (ctx) => {
+      const input = validate({ instrumentId: ctx.query.get('instrumentId') ?? undefined, asAt: ctx.query.get('asAt') ?? undefined }, FACTS_SHAPE);
+      return ok(await cls.criteriaFor(ctx.db, input.instrumentId, input.asAt));
     },
   });
 

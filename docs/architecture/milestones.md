@@ -16,9 +16,11 @@ of it is placeholder-only.
 | 008 ✅ | Classification | Candidate generation from duties/qualifications/experience against structured criteria; optional AI suggestions (labelled, schema-validated); review/confirm/reject/request-evidence; decision history | Multi-candidate ambiguity tests; never auto-confirm; AI output cannot become a decision without human action | 003, 006, 007 |
 | 009 ✅ | Compliance | Assessments with input snapshots and version pins; pay reconciliation; five finding categories; remediation; reassessment on rule change | Reproducibility; reassessment tests; wording tests (no "breach" for potential discrepancies) | 006, 008 |
 | 010 ✅ | Progression | Award-specific progression structures; eligibility (satisfied/unsatisfied/unknown); estimated dates only when determinable; evidence review | Tests per mechanism type; "no invented requirements" test (requirement must cite a clause) | 003, 007 |
-| 011 | Employer portal | Dashboard, workforce, classification review, compliance, remediation, reports, users/roles, bulk operations | Acceptance tests of core employer flows | 002–010 |
-| 012 | Employee portal | Dashboard, rights and entitlements, progression, evidence, disputes, report downloads | Acceptance tests; employee can't mutate employer records | 007–010 |
-| 013 | Payroll integrations | Canonical model; CSV import with mapping; first provider (read-only) after API verification; sync history; unknown pay codes flagged | Import fixtures; capability discovery tests; raw payload preservation | 009 |
+| 011 ✅ | Employer portal | Dashboard, workforce, classification review, compliance, remediation, reports, users/roles, bulk operations | Acceptance tests of core employer flows | 002–010 |
+| 012 ✅ | Employee portal | Dashboard, rights and entitlements, progression, evidence, disputes, report downloads | Acceptance tests; employee can't mutate employer records | 007–010 |
+| 013 🟡 | Payroll integrations | Canonical model; CSV import with mapping; first provider (read-only) after API verification; sync history; unknown pay codes flagged | Import fixtures; capability discovery tests; raw payload preservation | 009 |
+
+> **013 status (ADR-0028):** everything but the first live provider is built and tested. The provider waits for a choice of provider and an account or sandbox to verify its current API against.
 | 014 | Billing | Plans, versions, entitlements service, provider abstraction, checkout, webhooks (idempotent), usage limits | Webhook replay tests; employee access unaffected by employer cancellation | 002 |
 | 015 | Production readiness | Security and privacy reviews, encryption at rest for sensitive fields, data export/deletion workflows, backup/restore drill, monitoring, error reporting, CI/CD, load tests | Restore drill documented; pen-test findings resolved | all |
 

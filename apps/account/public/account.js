@@ -334,32 +334,7 @@ function accountView() {
 
 // ------------------------------------------------------------ employment (Milestone 007)
 
-const badge = (status) => h('span', { class: `badge ${status}` }, status.replaceAll('_', ' '));
-const fmtDate = (d) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString('en-AU', { dateStyle: 'medium' }) : '—');
-const FIELD_LABELS = { given_name: 'Given name', family_name: 'Family name', preferred_name: 'Preferred name', contact_email: 'Contact email', other: 'Something else' };
 const INVITE_KEY = 'aw-invite';
-
-function table(columns, rows, empty = 'None.') {
-  if (!rows.length) return h('p', { class: 'muted' }, empty);
-  return h('div', { class: 'table-wrap' }, h('table', { class: 'data' },
-    h('thead', {}, h('tr', {}, columns.map((c) => h('th', {}, c.label)))),
-    h('tbody', {}, rows.map((r) => h('tr', {}, columns.map((c) => h('td', {}, c.render(r))))))));
-}
-
-/** A button that opens a small inline form (no browser dialogs). */
-function inlineAction(label, { fields = [], submitLabel = label, cls = 'secondary', onSubmit }) {
-  const wrap = h('span', { class: 'inline-action' });
-  const open = h('button', { type: 'button', class: cls, onclick: () => {
-    const form = h('form', { class: 'inline' }, ...fields.map((f) => f()),
-      h('button', { type: 'submit' }, submitLabel), h('button', { type: 'button', class: 'link', onclick: () => wrap.replaceChildren(open) }, 'Cancel'));
-    form.addEventListener('submit', submitting(form, onSubmit));
-    wrap.replaceChildren(form);
-    form.querySelector('input, select, textarea')?.focus();
-  } }, label);
-  wrap.append(open);
-  return wrap;
-}
-const noteField = (label, required) => () => h('label', {}, label, h('input', { name: 'note', required, maxlength: 2000 }));
 
 // ---------- accepting an invitation
 
@@ -382,7 +357,7 @@ async function acceptInvitationView(token) {
       const { data } = await api('POST', '/api/v1/me/invitations/accept', { token: pending });
       sessionStorage.removeItem(INVITE_KEY);
       flash(`Your claim was sent to ${data.organisationName}. They will confirm it's you.`);
-      location.hash = '#/employers';
+      location.assign('/my/#/employers');
     } catch (err) {
       if (err.status === 400 || err.status === 409) sessionStorage.removeItem(INVITE_KEY);
       throw err;
@@ -397,209 +372,8 @@ async function acceptInvitationView(token) {
     h('div', { class: 'actions' }, accept, h('button', { type: 'button', class: 'link', onclick: () => { sessionStorage.removeItem(INVITE_KEY); location.hash = '#/notifications'; } }, 'Not now'))));
 }
 
-// ---------- the person's employers
-
-function linkStatusText(l) {
-  switch (l.status) {
-    case 'claimed': return 'Waiting for the employer to confirm it is you.';
-    case 'verified': return `Confirmed ${fmtTime(l.decidedAt)}.`;
-    case 'rejected': return `Not confirmed: ${l.decisionNote}`;
-    case 'withdrawn': return 'You withdrew this claim.';
-    case 'ended': return l.closedByYou ? `You ended this link ${fmtTime(l.closedAt)}.` : `The employer ended this link: ${l.closeNote}`;
-    default: return '';
-  }
-}
-
-async function employersView() {
-  const [{ data: links }, { data: requests }] = await Promise.all([api('GET', '/api/v1/me/employment-links'), api('GET', '/api/v1/me/change-requests')]);
-  const sections = links.map((l) => {
-    const leave = ['claimed', 'verified'].includes(l.status) ? inlineAction(l.status === 'claimed' ? 'Withdraw claim' : 'Leave this employer', {
-      submitLabel: 'Yes, confirm', fields: [() => h('span', { class: 'muted' }, l.status === 'verified' ? 'They will stop seeing anything you shared. Your records stay yours.' : '')],
-      onSubmit: async () => { await api('POST', `/api/v1/me/employment-links/${l.id}/leave`); flash('Done.'); await employersView(); },
-    }) : null;
-    const parts = [h('h2', {}, l.organisationName, ' ', badge(l.status)), h('p', { class: l.status === 'rejected' ? 'status-warn' : 'muted' }, linkStatusText(l))];
-    if (l.employee) {
-      const e = l.employee;
-      parts.push(h('dl', { class: 'facts' },
-        h('dt', {}, 'Name on record'), h('dd', {}, `${e.givenName} ${e.familyName}`), e.preferredName ? [h('dt', {}, 'Preferred name'), h('dd', {}, e.preferredName)] : null,
-        h('dt', {}, 'Employee number'), h('dd', {}, e.employeeNumber ?? '—'), h('dt', {}, 'Contact email'), h('dd', {}, e.contactEmail ?? '—')));
-      parts.push(h('h3', {}, 'Employment'), table([
-        { label: 'Type', render: (x) => x.employmentType.replaceAll('_', ' ') }, { label: 'Engagement', render: (x) => x.engagement.replaceAll('_', ' ') },
-        { label: 'Position', render: (x) => x.positionTitle ?? '—' }, { label: 'Started', render: (x) => fmtDate(x.startDate) }, { label: 'Ended', render: (x) => fmtDate(x.endDate) },
-      ], l.employments, 'No employment recorded yet.'));
-      const crForm = h('form', { class: 'stack' },
-        h('label', {}, 'What should change', h('select', { name: 'field' }, Object.entries(FIELD_LABELS).map(([v, t]) => h('option', { value: v }, t)))),
-        field('New value (leave empty for “Something else”)', 'proposedValue', { maxlength: 300 }),
-        h('label', {}, 'Why', h('textarea', { name: 'reason', required: true, maxlength: 2000, rows: 3 })),
-        h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Send request')));
-      crForm.addEventListener('submit', submitting(crForm, async (input) => {
-        await api('POST', `/api/v1/me/employment-links/${l.id}/change-requests`, { field: input.field, proposedValue: input.proposedValue || null, reason: input.reason });
-        flash('Your request was sent. The current value stays until the employer accepts it.');
-        await employersView();
-      }));
-      parts.push(h('details', {}, h('summary', {}, 'Ask for a correction'), crForm));
-    }
-    parts.push(h('div', { class: 'actions' }, leave));
-    return h('section', {}, parts);
-  });
-  const crTable = table([
-    { label: 'Asked', render: (c) => fmtTime(c.createdAt) },
-    { label: 'Change', render: (c) => (c.field === 'other' ? 'Something else' : `${FIELD_LABELS[c.field]}: ${c.currentValue ?? '—'} → ${c.proposedValue ?? '—'}`) },
-    { label: 'Reason', render: (c) => c.reason },
-    { label: 'Status', render: (c) => [badge(c.status), c.resolutionNote ? h('div', { class: 'muted' }, c.resolutionNote) : null] },
-    { label: '', render: (c) => (c.status === 'open' ? h('button', { type: 'button', class: 'secondary', onclick: (e) => guarded(async () => {
-      await api('POST', `/api/v1/me/change-requests/${c.id}/withdraw`);
-      await employersView();
-    }, e.currentTarget) }, 'Withdraw') : null) },
-  ], requests, 'You have not asked for any corrections.');
-  show(h('h1', {}, 'Employers'),
-    links.length ? sections : h('section', {}, h('p', {}, 'You are not connected to an employer yet. When an employer invites you, open the link in the email.')),
-    h('section', {}, h('h2', {}, 'Correction requests'), crTable));
-}
-
-// ---------- the person's qualifications and evidence
-
-async function recordsView() {
-  const [{ data: quals }, { data: evidence }, { data: links }] = await Promise.all([
-    api('GET', '/api/v1/me/qualifications'), api('GET', '/api/v1/me/evidence'), api('GET', '/api/v1/me/employment-links'),
-  ]);
-  const verified = links.filter((l) => l.status === 'verified');
-  const qualTitle = (id) => quals.find((q) => q.id === id)?.title ?? null;
-
-  const qForm = h('form', { class: 'grid' },
-    field('Title', 'title', { required: true, maxlength: 200 }), field('Issued by', 'issuer', { maxlength: 200 }),
-    field('Code (if any)', 'qualificationCode', { maxlength: 50 }), field('AQF level (1–10, if known)', 'aqfLevel', { type: 'number', min: 1, max: 10 }),
-    field('Awarded', 'awardedOn', { type: 'date' }), field('Expires', 'expiresOn', { type: 'date' }),
-    h('div', {}, h('button', { type: 'submit' }, 'Add qualification')));
-  qForm.addEventListener('submit', submitting(qForm, async (input) => {
-    const body = Object.fromEntries(Object.entries(input).filter(([, v]) => v !== ''));
-    if (body.aqfLevel) body.aqfLevel = Number(body.aqfLevel);
-    await api('POST', '/api/v1/me/qualifications', body);
-    flash('Qualification added.');
-    await recordsView();
-  }));
-
-  const fileInput = h('input', { type: 'file', name: 'file', required: true, accept: 'application/pdf,image/png,image/jpeg,text/plain' });
-  const eForm = h('form', { class: 'grid' },
-    field('Description', 'description', { required: true, maxlength: 500 }),
-    h('label', {}, 'For qualification (optional)', h('select', { name: 'qualificationId' }, h('option', { value: '' }, '—'), quals.map((q) => h('option', { value: q.id }, q.title)))),
-    h('label', {}, 'File (PDF, PNG, JPEG or text)', fileInput),
-    h('div', {}, h('button', { type: 'submit' }, 'Upload')));
-  eForm.addEventListener('submit', submitting(eForm, async (input) => {
-    const file = fileInput.files[0];
-    if (!file) throw new Error('Choose a file.');
-    const params = new URLSearchParams({ description: input.description });
-    if (input.qualificationId) params.set('qualificationId', input.qualificationId);
-    const res = await fetch(`/api/v1/me/evidence?${params}`, {
-      method: 'POST', credentials: 'same-origin', body: file,
-      headers: { accept: 'application/json', 'x-csrf-token': csrf, 'content-type': file.type || 'application/octet-stream', 'x-filename': encodeURIComponent(file.name) },
-    });
-    const json = await res.json().catch(() => null);
-    if (!res.ok) throw new Error(res.status === 413 ? 'The file is too large.' : errorText(json, res.status));
-    flash('Evidence uploaded. Nobody else can see it unless you share it.');
-    await recordsView();
-  }));
-
-  const evidenceRows = evidence.map((ev) => {
-    const active = ev.shares.filter((s) => !s.revokedAt);
-    const shareControl = verified.length ? inlineAction('Share…', {
-      submitLabel: 'Share',
-      fields: [() => h('label', {}, 'With', h('select', { name: 'linkId' }, verified.map((l) => h('option', { value: l.id }, l.organisationName))))],
-      onSubmit: async ({ linkId }) => { await api('POST', `/api/v1/me/evidence/${ev.id}/shares`, { linkId }); flash('Shared.'); await recordsView(); },
-    }) : null;
-    return h('li', {},
-      h('div', {}, h('strong', {}, ev.description), qualTitle(ev.qualificationId) ? h('span', { class: 'muted' }, ` · ${qualTitle(ev.qualificationId)}`) : null,
-        h('div', { class: 'muted' }, `${ev.filename ?? 'file'} · ${(ev.byteSize / 1024).toFixed(1)} KB · uploaded ${fmtTime(ev.uploadedAt)}`),
-        active.length
-          ? h('div', {}, 'Shared with: ', active.map((s) => h('span', { class: 'share' }, s.organisationName, s.effective ? '' : ' (not in effect)', ' ',
-            h('button', { type: 'button', class: 'link', onclick: (e) => guarded(async () => { await api('POST', `/api/v1/me/evidence-shares/${s.id}/revoke`); await recordsView(); }, e.currentTarget) }, 'stop sharing'))))
-          : h('div', { class: 'muted' }, 'Not shared.')),
-      h('div', { class: 'actions' },
-        h('a', { href: `/api/v1/me/evidence/${ev.id}/content`, target: '_blank', rel: 'noopener' }, 'Open'), shareControl,
-        inlineAction('Archive', { submitLabel: 'Yes, archive', fields: [() => h('span', { class: 'muted' }, 'It will stop being shared.')],
-          onSubmit: async () => { await api('POST', `/api/v1/me/evidence/${ev.id}/archive`); await recordsView(); } })));
-  });
-
-  show(h('h1', {}, 'My records'),
-    h('p', { class: 'muted' }, 'These belong to you, not to an employer. They stay with you if you change jobs. AwardWise does not check them.'),
-    h('section', {}, h('h2', {}, 'Qualifications'), table([
-      { label: 'Title', render: (q) => q.title }, { label: 'Issued by', render: (q) => q.issuer ?? '—' }, { label: 'AQF', render: (q) => q.aqfLevel ?? '—' },
-      { label: 'Awarded', render: (q) => fmtDate(q.awardedOn) }, { label: 'Expires', render: (q) => fmtDate(q.expiresOn) },
-      { label: '', render: (q) => h('button', { type: 'button', class: 'link', onclick: (e) => guarded(async () => { await api('POST', `/api/v1/me/qualifications/${q.id}/archive`); await recordsView(); }, e.currentTarget) }, 'Archive') },
-    ], quals, 'No qualifications yet.'), h('details', {}, h('summary', {}, 'Add a qualification'), qForm)),
-    h('section', {}, h('h2', {}, 'Evidence'),
-      verified.length ? null : h('p', { class: 'muted' }, 'You can share evidence once an employer has confirmed your link.'),
-      evidence.length ? h('ul', { class: 'items' }, evidenceRows) : h('p', { class: 'muted' }, 'No evidence yet.'),
-      h('details', {}, h('summary', {}, 'Upload evidence'), eForm)));
-}
-
-// ---------- the employer's view of one organisation
-
-async function organisationView(orgId) {
-  const O = `/api/v1/organisations/${orgId}`;
-  const get = (p) => api('GET', `${O}${p}`).then((r) => r.data, (err) => (err.status === 403 ? null : Promise.reject(err)));
-  const [org, links, requests, employees, invitations, shared] = await Promise.all([
-    api('GET', O).then((r) => r.data), get('/employment-links'), get('/change-requests?status=open'), get('/employees?limit=200'), get('/invitations'), get('/shared-evidence'),
-  ]);
-  if (links === null) {
-    show(h('h1', {}, org.tradingName ?? org.legalName), h('section', {}, h('p', {}, 'Your role cannot see employee records here.')));
-    return;
-  }
-  const reload = () => organisationView(orgId);
-  const decide = (l, action, label, needsNote) => inlineAction(label, {
-    cls: action === 'verify' ? '' : 'secondary', submitLabel: label,
-    fields: [noteField(needsNote ? 'Reason (shown to the person)' : 'Note (optional)', needsNote)],
-    onSubmit: async ({ note }) => { await api('POST', `${O}/employment-links/${l.id}/${action}`, { note: note || null }); flash('Done.'); await reload(); },
-  });
-  const claimed = links.filter((l) => l.status === 'claimed');
-  const byEmployee = new Map();
-  for (const l of links) if (['claimed', 'verified'].includes(l.status)) byEmployee.set(l.employeeId, l);
-  const openInvite = new Map();
-  for (const i of invitations ?? []) if (['sending', 'sent'].includes(i.status) && !openInvite.has(i.employeeId)) openInvite.set(i.employeeId, i);
-
-  show(h('h1', {}, org.tradingName ?? org.legalName),
-    h('section', {}, h('h2', {}, 'Claims to decide'),
-      h('p', { class: 'muted' }, 'Someone accepted an invitation. Check the account belongs to the right person before you verify. Nobody can verify their own claim.'),
-      table([
-        { label: 'Employee record', render: (l) => `${l.employee.givenName} ${l.employee.familyName}` },
-        { label: 'Claimed by', render: (l) => [l.claimant.displayName, h('div', { class: 'muted' }, l.claimant.email, l.claimant.emailVerified ? ' (confirmed)' : ' (not confirmed)')] },
-        { label: 'When', render: (l) => fmtTime(l.claimedAt) },
-        { label: '', render: (l) => (l.userId === me.id ? h('span', { class: 'muted' }, 'Your own claim: another member must decide.') : [decide(l, 'verify', 'Verify', false), ' ', decide(l, 'reject', 'Reject', true)]) },
-      ], claimed, 'No claims are waiting.')),
-    h('section', {}, h('h2', {}, 'Correction requests'), table([
-      { label: 'From', render: (c) => c.requester?.displayName ?? '—' },
-      { label: 'Change', render: (c) => (c.field === 'other' ? 'Something else' : [FIELD_LABELS[c.field], h('div', {}, h('span', { class: 'diff-from' }, c.currentValue ?? '—'), ' → ', h('span', { class: 'diff-to' }, c.proposedValue ?? '—'))]) },
-      { label: 'Reason', render: (c) => c.reason },
-      { label: '', render: (c) => (c.requestedBy === me.id ? h('span', { class: 'muted' }, 'Your own request.') : [
-        inlineAction(c.field === 'other' ? 'Mark resolved' : 'Accept and apply', { cls: '', fields: [noteField('Note (optional)', false)],
-          onSubmit: async ({ note }) => { await api('POST', `${O}/change-requests/${c.id}/accept`, { note: note || null }); flash('Accepted.'); await reload(); } }), ' ',
-        inlineAction('Decline', { fields: [noteField('Reason (shown to the person)', true)],
-          onSubmit: async ({ note }) => { await api('POST', `${O}/change-requests/${c.id}/decline`, { note }); flash('Declined.'); await reload(); } }),
-      ]) },
-    ], requests ?? [], 'No open requests.')),
-    h('section', {}, h('h2', {}, 'Employees'), table([
-      { label: 'Name', render: (e) => `${e.givenName} ${e.familyName}` },
-      { label: 'Contact email', render: (e) => e.contactEmail ?? '—' },
-      { label: 'AwardWise account', render: (e) => {
-        const l = byEmployee.get(e.id);
-        if (l) return [badge(l.status), ' ', l.claimant.displayName, l.status === 'verified' && l.userId !== me.id ? [' ', decide(l, 'end', 'End link', true)] : null];
-        const inv = openInvite.get(e.id);
-        return inv ? [badge('invited'), h('span', { class: 'muted' }, ` ${inv.email}, ${inv.status === 'sent' ? `expires ${fmtTime(inv.expiresAt)}` : 'sending'}`)] : h('span', { class: 'muted' }, 'Not connected');
-      } },
-      { label: '', render: (e) => (byEmployee.has(e.id) ? null : inlineAction(openInvite.has(e.id) ? 'Re-send' : 'Invite', {
-        submitLabel: 'Send invitation', fields: [() => h('label', {}, 'Email', h('input', { name: 'email', type: 'email', required: true, value: e.contactEmail ?? '' }))],
-        onSubmit: async ({ email }) => { await api('POST', `${O}/employees/${e.id}/invitations`, { email }); flash(`Invitation sent to ${email}.`); await reload(); },
-      })) },
-    ], employees ?? [], 'No employee records yet.')),
-    h('section', {}, h('h2', {}, 'Evidence shared with you'),
-      h('p', { class: 'muted' }, 'Visible only while the person keeps it shared and their link is verified. Opening a file is recorded in the audit log.'),
-      table([
-        { label: 'From', render: (s) => s.ownerName },
-        { label: 'Evidence', render: (s) => [s.evidence.description, s.qualification ? h('div', { class: 'muted' }, s.qualification.title) : null] },
-        { label: 'Shared', render: (s) => fmtTime(s.sharedAt) },
-        { label: '', render: (s) => h('a', { href: `${O}/shared-evidence/${s.shareId}/content`, target: '_blank', rel: 'noopener' }, 'Open') },
-      ], shared ?? [], 'Nothing shared.')));
-}
+// ---------- the person's employers, records, requests and disputes
+// These moved to the employee portal (/my/, Milestone 012); old links redirect.
 
 // ------------------------------------------------------------ router
 
@@ -614,8 +388,8 @@ const PUBLIC = {
 const PRIVATE = {
   notifications: () => notificationsView(),
   account: () => accountView(),
-  employers: () => employersView(),
-  records: () => recordsView(),
+  employers: () => location.replace('/my/#/employers'),
+  records: () => location.replace('/my/#/records'),
 };
 
 async function route() {
@@ -625,8 +399,9 @@ async function route() {
     if (PUBLIC[name]) return await PUBLIC[name]();
     if (!me) return signInView();
     if (PRIVATE[name]) return await PRIVATE[name]();
+    // The employer's view moved to the employer portal (Milestone 011).
     const org = /^organisations\/([0-9a-f-]{36})$/.exec(name);
-    if (org) return await organisationView(org[1]);
+    if (org) { location.replace(`/portal/#/o/${org[1]}/dashboard`); return undefined; }
     location.hash = '#/notifications';
   } catch (err) {
     if (err.status === 401) return signInView('Your session has ended. Sign in again.');
@@ -641,7 +416,7 @@ async function boot() {
     csrf = r.data.csrfToken;
     document.getElementById('whoami').textContent = me.email;
     document.getElementById('nav-admin').hidden = !r.data.platformRole;
-    document.getElementById('nav-orgs').replaceChildren(...r.data.organisations.map((o) => h('a', { href: `#/organisations/${o.id}` }, o.tradingName ?? o.legalName)));
+    document.getElementById('nav-orgs').replaceChildren(...r.data.organisations.length ? [h('a', { href: '/portal/' }, 'Employer portal')] : []);
     document.getElementById('nav').hidden = false;
     refreshUnread();
     clearInterval(pollTimer);

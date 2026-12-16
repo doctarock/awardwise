@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { appPool, ownerPool, resetTestDatabase } from '../helpers/db.js';
 import { asContext, IDS, seedTwoTenants } from '../helpers/fixtures.js';
 
-const DOMAIN_SCHEMAS = ['app', 'identity', 'tenancy', 'workforce', 'audit', 'kb', 'ingest', 'notify', 'personal', 'classification', 'investigation', 'compliance', 'progression'];
+const DOMAIN_SCHEMAS = ['app', 'identity', 'tenancy', 'workforce', 'audit', 'kb', 'ingest', 'notify', 'personal', 'classification', 'investigation', 'compliance', 'progression', 'payroll'];
 
 /** Tables where the app role may DELETE, with the reason. Changing this list needs review. */
 const DELETE_ALLOWED = {

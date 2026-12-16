@@ -156,7 +156,7 @@ describe('invite → claim → verify', () => {
     for (const p of [people.owner, people.hr]) {
       const n = (await notificationsOf(p)).find((x) => x.kind === 'workforce.claim_submitted');
       assert.equal(n?.title, 'Synthetic worker claims an employee record at SYNTHETIC Employer Pty Ltd');
-      assert.equal(n.link, `/account/#/organisations/${orgId}`);
+      assert.equal(n.link, `/portal/#/o/${orgId}/people`);
     }
     assert.ok(!(await notificationsOf(people.payroll)).some((x) => x.kind === 'workforce.claim_submitted'), 'payroll lacks employees.manage');
     assert.ok((await mailTo(people.hr.email)).some((m) => m.subject.includes('claims an employee record')));

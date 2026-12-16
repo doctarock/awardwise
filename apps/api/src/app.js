@@ -25,10 +25,15 @@ import { registerClassificationRoutes } from './routes/classification.js';
 import { registerInvestigationRoutes } from './routes/investigations.js';
 import { registerComplianceRoutes } from './routes/compliance.js';
 import { registerProgressionRoutes } from './routes/progression.js';
+import { registerPortalRoutes } from './routes/portal.js';
+import { registerEmployeeRoutes } from './routes/employee.js';
+import { registerPayrollRoutes } from './routes/payroll.js';
 
 const SITE_DIR = fileURLToPath(new URL('../../site/public/', import.meta.url));
 const ADMIN_DIR = fileURLToPath(new URL('../../admin/public/', import.meta.url));
 const ACCOUNT_DIR = fileURLToPath(new URL('../../account/public/', import.meta.url));
+const PORTAL_DIR = fileURLToPath(new URL('../../portal/public/', import.meta.url));
+const EMPLOYEE_DIR = fileURLToPath(new URL('../../employee/public/', import.meta.url));
 const OPENAPI_PATH = fileURLToPath(new URL('../../../docs/api/openapi.json', import.meta.url));
 
 /**
@@ -54,7 +59,7 @@ export async function createApp({ config, logger, pool, expectedSchemaVersion, v
 
   const define = createRouteDefiner(router, { pool, config, catalog });
   registerIdentityRoutes(define, { pool, config });
-  registerOrganisationRoutes(define);
+  registerOrganisationRoutes(define, { catalog });
   registerWorkforceRoutes(define);
   registerEmploymentRoutes(define, { pool, storage });
   registerKnowledgebaseRoutes(define, { storage });
@@ -65,6 +70,9 @@ export async function createApp({ config, logger, pool, expectedSchemaVersion, v
   registerInvestigationRoutes(define);
   registerComplianceRoutes(define);
   registerProgressionRoutes(define);
+  registerPortalRoutes(define, { catalog });
+  registerEmployeeRoutes(define);
+  registerPayrollRoutes(define, { catalog });
 
   const rateLimiter = createRateLimiter({ windowMs: config.RATE_LIMIT_WINDOW_MS, max: config.RATE_LIMIT_MAX });
   const handler = createHttpHandler({
@@ -76,6 +84,8 @@ export async function createApp({ config, logger, pool, expectedSchemaVersion, v
     staticRoots: [
       { prefix: '/admin/', dir: ADMIN_DIR },
       { prefix: '/account/', dir: ACCOUNT_DIR },
+      { prefix: '/portal/', dir: PORTAL_DIR },
+      { prefix: '/my/', dir: EMPLOYEE_DIR },
       { prefix: '/', dir: SITE_DIR },
     ],
   });

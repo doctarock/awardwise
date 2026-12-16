@@ -51,6 +51,28 @@ export const IDS = {
   // Milestone 010: a progression review per tenant.
   reviewA: '87000000-0000-4000-8000-00000000000a',
   reviewB: '87000000-0000-4000-8000-00000000000b',
+  // Milestone 012: each tenant shares its assessment with the employee, who raises a dispute about it.
+  releaseA: '88000000-0000-4000-8000-00000000000a',
+  releaseB: '88000000-0000-4000-8000-00000000000b',
+  disputeA: '89000000-0000-4000-8000-00000000000a',
+  disputeB: '89000000-0000-4000-8000-00000000000b',
+  // Milestone 013: a CSV payroll connection per tenant with one finished import of one pay run.
+  payrollConnA: '8a000000-0000-4000-8000-00000000000a',
+  payrollConnB: '8a000000-0000-4000-8000-00000000000b',
+  syncRunA: '8b000000-0000-4000-8000-00000000000a',
+  syncRunB: '8b000000-0000-4000-8000-00000000000b',
+  rawPayloadA: '8c000000-0000-4000-8000-00000000000a',
+  rawPayloadB: '8c000000-0000-4000-8000-00000000000b',
+  payCodeA: '8d000000-0000-4000-8000-00000000000a',
+  payCodeB: '8d000000-0000-4000-8000-00000000000b',
+  employeeMatchA: '8e000000-0000-4000-8000-00000000000a',
+  employeeMatchB: '8e000000-0000-4000-8000-00000000000b',
+  payRunA: '8f000000-0000-4000-8000-00000000000a',
+  payRunB: '8f000000-0000-4000-8000-00000000000b',
+  payLineA: '90000000-0000-4000-8000-00000000000a',
+  payLineB: '90000000-0000-4000-8000-00000000000b',
+  timesheetEntryA: '91000000-0000-4000-8000-00000000000a',
+  timesheetEntryB: '91000000-0000-4000-8000-00000000000b',
 };
 
 const HASH = 'scrypt$1024$8$1$c3ludGhldGlj$c3ludGhldGlj'; // not a real password hash
@@ -117,6 +139,8 @@ export async function seedTwoTenants(owner) {
   await seedInvestigations(owner);
   await seedCompliance(owner);
   await seedProgression(owner);
+  await seedEmployeePortal(owner);
+  await seedPayroll(owner);
   // audit.row_changes rows are produced by the history triggers above.
 }
 
@@ -239,6 +263,54 @@ async function seedProgression(owner) {
     await withTransaction(owner, (c) => c.query(
       "INSERT INTO progression.reviews (organisation_id, id, employment_id, rule_set_id, path_id, requirement_id, outcome) VALUES ($1, $2, $3, $4, 'l1-to-l2', 'competency', 'accepted')",
       [t.org, t.id, t.emp, IDS.classRuleSet]), { settings: { 'app.user_id': t.user } });
+  }
+}
+
+/** Milestone 012 rows: the owner shares the assessment; the person disputes it over their verified link. */
+async function seedEmployeePortal(owner) {
+  for (const t of [
+    { org: IDS.orgA, user: IDS.userA, person: IDS.personA, link: IDS.linkA, emp: IDS.employeeA, employment: IDS.employmentA, a: IDS.assessmentA, r: IDS.releaseA, d: IDS.disputeA },
+    { org: IDS.orgB, user: IDS.userB, person: IDS.personB, link: IDS.linkB, emp: IDS.employeeB, employment: IDS.employmentB, a: IDS.assessmentB, r: IDS.releaseB, d: IDS.disputeB },
+  ]) {
+    await withTransaction(owner, (c) => c.query(
+      'INSERT INTO compliance.assessment_releases (organisation_id, id, assessment_id, employment_id) VALUES ($1, $2, $3, $4)', [t.org, t.r, t.a, t.employment]),
+    { settings: { 'app.user_id': t.user } });
+    await withTransaction(owner, (c) => c.query(
+      `INSERT INTO workforce.disputes (organisation_id, id, link_id, employee_record_id, employment_id, subject, assessment_id, statement)
+       VALUES ($1, $2, $3, $4, $5, 'pay', $6, 'SYNTHETIC: the evening hours are missing')`,
+      [t.org, t.d, t.link, t.emp, t.employment, t.a]), { settings: { 'app.user_id': t.person } });
+  }
+}
+
+/** Milestone 013 rows: each owner connects a CSV source and imports one pay run (lines and a timesheet entry), through the guards. */
+async function seedPayroll(owner) {
+  for (const t of [
+    { org: IDS.orgA, user: IDS.userA, employment: IDS.employmentA, s: 'A' },
+    { org: IDS.orgB, user: IDS.userB, employment: IDS.employmentB, s: 'B' },
+  ]) {
+    const id = (k) => IDS[`${k}${t.s}`];
+    await withTransaction(owner, async (c) => {
+      await c.query("INSERT INTO payroll.connections (organisation_id, id, provider, label) VALUES ($1, $2, 'csv', 'SYNTHETIC export')", [t.org, id('payrollConn')]);
+      await c.query("INSERT INTO payroll.sync_runs (organisation_id, id, connection_id, kind) VALUES ($1, $2, $3, 'pay_lines_csv')", [t.org, id('syncRun'), id('payrollConn')]);
+      await c.query("INSERT INTO payroll.raw_payloads (organisation_id, id, sync_run_id, ordinal, source, media_type, body) VALUES ($1, $2, $3, 0, 'synthetic.csv', 'text/csv; charset=utf-8', convert_to('SYNTHETIC', 'UTF8'))",
+        [t.org, id('rawPayload'), id('syncRun')]);
+      await c.query("INSERT INTO payroll.pay_codes (organisation_id, id, connection_id, code, name, first_seen_sync_run_id) VALUES ($1, $2, $3, 'ORD', 'SYNTHETIC ordinary', $4)",
+        [t.org, id('payCode'), id('payrollConn'), id('syncRun')]);
+      await c.query("INSERT INTO payroll.employee_matches (organisation_id, id, connection_id, external_id, employment_id, match_method) VALUES ($1, $2, $3, 'E1', $4, 'employee_number')",
+        [t.org, id('employeeMatch'), id('payrollConn'), t.employment]);
+      await c.query("INSERT INTO payroll.pay_runs (organisation_id, id, connection_id, external_id, period_start, period_end, lines_sync_run_id) VALUES ($1, $2, $3, 'R1', '2026-08-03', '2026-08-09', $4)",
+        [t.org, id('payRun'), id('payrollConn'), id('syncRun')]);
+      await c.query("INSERT INTO payroll.pay_lines (organisation_id, id, pay_run_id, sync_run_id, raw_payload_id, raw_ref, external_employee_id, pay_code, amount) VALUES ($1, $2, $3, $4, $5, 'line 2', 'E1', 'ORD', '200.00')",
+        [t.org, id('payLine'), id('payRun'), id('syncRun'), id('rawPayload')]);
+      // A second import, of the timesheets for the same pay run.
+      const ts = (await c.query("INSERT INTO payroll.sync_runs (organisation_id, connection_id, kind) VALUES ($1, $2, 'timesheets_csv') RETURNING id", [t.org, id('payrollConn')])).rows[0].id;
+      const tsPayload = (await c.query("INSERT INTO payroll.raw_payloads (organisation_id, sync_run_id, ordinal, source, media_type, body) VALUES ($1, $2, 0, 'synthetic-timesheets.csv', 'text/csv; charset=utf-8', convert_to('SYNTHETIC', 'UTF8')) RETURNING id",
+        [t.org, ts])).rows[0].id;
+      await c.query('UPDATE payroll.pay_runs SET timesheets_sync_run_id = $2 WHERE id = $1', [id('payRun'), ts]);
+      await c.query("INSERT INTO payroll.timesheet_entries (organisation_id, id, pay_run_id, sync_run_id, raw_payload_id, raw_ref, external_employee_id, starts_at, ends_at) VALUES ($1, $2, $3, $4, $5, 'line 2', 'E1', '2026-08-05 09:00', '2026-08-05 17:00')",
+        [t.org, id('timesheetEntry'), id('payRun'), ts, tsPayload]);
+      await c.query("UPDATE payroll.sync_runs SET status = 'succeeded' WHERE id = ANY($1)", [[id('syncRun'), ts]]);
+    }, { settings: { 'app.user_id': t.user } });
   }
 }
 
