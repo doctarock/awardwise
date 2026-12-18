@@ -933,6 +933,88 @@ async function auditView() {
   ], data)));
 }
 
+// ------------------------------------------------------------ operations (ADR-0031)
+
+const CHECK_LABELS = {
+  worker: 'Worker running',
+  queue: 'Jobs on time',
+  errors: 'No recent errors',
+};
+
+const age = (seconds) => {
+  if (seconds === null || seconds === undefined) return '—';
+  if (seconds < 120) return `${seconds} s`;
+  if (seconds < 7200) return `${Math.round(seconds / 60)} min`;
+  return `${Math.round(seconds / 3600)} h`;
+};
+
+async function operationsView() {
+  const showResolved = sessionStorage.getItem('aw-admin-errors') === 'resolved';
+  const [{ data: s }, { data: errors }] = await Promise.all([
+    api('GET', '/api/v1/admin/operations'),
+    api('GET', `/api/v1/admin/operations/errors?status=${showResolved ? 'resolved' : 'open'}&limit=200`),
+  ]);
+  const setFilter = (resolved) => { sessionStorage.setItem('aw-admin-errors', resolved ? 'resolved' : 'open'); route(); };
+  const resolve = (e) => guarded(async () => {
+    await api('POST', `/api/v1/admin/operations/errors/${e.id}/resolve`);
+    flash('Marked as dealt with. It opens again if it happens again.');
+    await route();
+  });
+  const t = s.thresholds;
+  show(
+    h('h1', {}, 'Operations'),
+    h('section', {},
+      h('h2', {}, 'Checks'),
+      h('p', { class: 'muted' }, `An uptime monitor sees the same checks at /health/checks. A worker counts as stopped after ${t.workerStaleSeconds} s without checking in; jobs are late after ${t.queueDelayMinutes} min; errors count for ${t.errorWindowHours} h unless marked dealt with.`),
+      h('ul', {}, Object.entries(s.checks).map(([k, v]) => h('li', {}, h('span', { class: `badge ${v}` }, v), ' ', CHECK_LABELS[k] ?? k)))),
+    h('section', {},
+      h('h2', {}, 'Workers'),
+      table([
+        { label: 'Worker', render: (w) => h('code', {}, w.workerId) },
+        { label: 'Queues', render: (w) => w.queues.join(', ') },
+        { label: 'Version', render: (w) => w.version ?? '—' },
+        { label: 'Started', render: (w) => fmtTime(w.startedAt) },
+        { label: 'Last checked in', render: (w) => h('span', {}, fmtTime(w.seenAt), ' ', h('span', { class: `badge ${w.current ? 'ok' : 'problem'}` }, w.current ? 'running' : 'stopped')) },
+      ], s.workers)),
+    h('section', {},
+      h('h2', {}, 'Queues'),
+      table([
+        { label: 'Queue', render: (q) => h('code', {}, q.queue) },
+        { label: 'Waiting', num: true, render: (q) => q.pending },
+        { label: 'Running', num: true, render: (q) => q.running },
+        { label: 'Late', num: true, render: (q) => (q.overdue ? h('span', { class: 'badge problem' }, q.overdue) : 0) },
+        { label: 'Longest wait', render: (q) => age(q.oldestWaitingSeconds) },
+        { label: 'Served', render: (q) => (q.served ? 'yes' : h('span', { class: 'muted' }, 'no running worker takes this queue')) },
+      ], s.queues),
+      h('p', { class: 'muted' }, `Events not yet passed on: ${s.outbox.undispatched}${s.outbox.undispatched ? ` (oldest ${age(s.outbox.oldestSeconds)})` : ''}.`)),
+    h('section', {},
+      h('h2', {}, 'Jobs that gave up (last 7 days)'),
+      table([
+        { label: 'Job type', render: (j) => h('code', {}, j.jobType) },
+        { label: 'Count', num: true, render: (j) => j.count },
+        { label: 'Last', render: (j) => fmtTime(j.lastAt) },
+      ], s.failedJobs)),
+    h('section', {},
+      h('h2', {}, 'Error reports'),
+      h('p', { class: 'muted' }, 'Where AwardWise failed, never what it was working on. Find the full message in the logs by the request id.'),
+      h('div', { class: 'actions' },
+        h('button', { type: 'button', class: showResolved ? 'secondary' : null, onclick: () => setFilter(false) }, `Open (${s.errorReports.open})`),
+        h('button', { type: 'button', class: showResolved ? null : 'secondary', onclick: () => setFilter(true) }, 'Dealt with')),
+      table([
+        { label: 'Where', render: (e) => h('div', {}, h('code', {}, e.location), h('div', { class: 'muted' }, `${e.service} ${e.kind}`)) },
+        { label: 'Error', render: (e) => h('div', {}, h('code', {}, e.errorName), e.errorCode ? h('span', { class: 'muted' }, ` ${e.errorCode}`) : null,
+          e.frames.length ? h('ul', { class: 'frames' }, e.frames.map((f) => h('li', {}, h('code', {}, f)))) : null) },
+        { label: 'Times', num: true, render: (e) => e.occurrences },
+        { label: 'First / last seen', render: (e) => h('div', {}, fmtTime(e.firstSeenAt), h('br'), fmtTime(e.lastSeenAt), e.reopenedAt ? h('div', { class: 'badge problem' }, 'happened again') : null) },
+        { label: 'Request id', render: (e) => (e.lastRequestId ? h('code', {}, e.lastRequestId) : '—') },
+        { label: '', render: (e) => (e.resolvedAt
+          ? h('span', { class: 'muted' }, `Dealt with ${fmtTime(e.resolvedAt)} by ${who(e.resolvedBy)}`)
+          : h('button', { type: 'button', onclick: () => resolve(e) }, 'Mark dealt with')) },
+      ], errors)),
+    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'secondary', onclick: () => route() }, 'Refresh')),
+  );
+}
+
 // ------------------------------------------------------------ notifications
 
 async function refreshUnread() {
@@ -1001,6 +1083,7 @@ const ROUTES = [
   [/^#\/ingest\/extractions\/([0-9a-f-]{36})$/, (m) => extractionView(m[1])],
   [/^#\/ingest$/, () => ingestView()],
   [/^#\/audit$/, () => auditView()],
+  [/^#\/operations$/, () => operationsView()],
   [/^#\/notifications$/, () => notificationsView()],
 ];
 

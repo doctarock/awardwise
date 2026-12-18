@@ -27,6 +27,7 @@ after(async () => {
 const PUBLIC_ROUTES = [
   'GET /api/v1',
   'GET /api/v1/openapi.json',
+  'GET /health/checks',
   'GET /health/live',
   'GET /health/ready',
   'POST /api/v1/identity/email-verification/confirm',
@@ -66,7 +67,7 @@ test('unsafe organisation routes require a *.manage permission', () => {
 });
 
 /** Platform permissions that only grant reading. No unsafe method may be guarded by one of these. */
-const READ_ONLY_PLATFORM_PERMISSIONS = ['kb.read', 'ingest.read', 'platform_audit.read'];
+const READ_ONLY_PLATFORM_PERMISSIONS = ['kb.read', 'ingest.read', 'platform_audit.read', 'operations.read'];
 
 test('admin routes are platform-authenticated, and their unsafe methods need more than read rights', () => {
   for (const p of allPlatformPermissions().filter((x) => x.endsWith('.read'))) {

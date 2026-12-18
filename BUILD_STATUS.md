@@ -1,6 +1,6 @@
 # AwardWise build status
 
-_Last updated: 2026-12-18 (Milestone 015: closing an account, ADR-0029; backups, ADR-0030; automatic tests; Milestone 014 set aside)_
+_Last updated: 2026-12-18 (Milestone 015: closing an account, ADR-0029; backups, ADR-0030; automatic tests; monitoring, ADR-0031; Milestone 014 set aside)_
 
 ## Milestones
 
@@ -643,24 +643,40 @@ Decisions in [ADR-0030](docs/decisions/0030-backups.md); how to run them in [Bac
 
 **First drill (2026-12-17, development data):** 4,354 rows, 2,002 rules and 33 files in 2.3 seconds, then again onto an empty server with a limited owner, where the API started on the copy. One 44-byte SYNTHETIC document was reported missing: it was uploaded through the container and is in the Docker volume, as the local development guide describes.
 
-**Not built (015, the remainder):** copying backups off the machine and scheduling them (deployment); retention limits (audit events, finished jobs, payroll rows, sessions) and deleting an organisation; encryption at rest for sensitive fields; monitoring and error reporting; load tests; security and privacy reviews; time-limited support access.
+**Not built (015, the remainder):** copying backups off the machine and scheduling them (deployment); retention limits (audit events, finished jobs, payroll rows, sessions) and deleting an organisation; encryption at rest for sensitive fields; load tests; security and privacy reviews; time-limited support access.
 
 ### 🟡 Milestone 015 — Production readiness (automatic tests)
 `.github/workflows/ci.yml` runs every suite on each push to `main` and each pull request, and separately builds the containers, starts the stack and rehearses a restore ([what it covers](docs/operations/local-development.md#automatic-tests)). No secrets, no live services.
 
 **Checked before publishing (2026-12-18):** the same steps were run from a clean checkout on Linux in Docker: 253 unit, 281 integration and 170 security tests passed on Node 22.24. A broken migration and a crashing worker each failed the container steps, as they should. It has not yet run on GitHub: that starts when it is published.
 
-## Current milestone
-**Milestone 015** (production readiness) has started: people can close their account (ADR-0029), and backups can be made, restored and rehearsed (ADR-0030). **Milestone 014** (billing) is set aside. **Milestone 013** (payroll data, ADR-0028) is built except a first live provider: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+### 🟡 Milestone 015 — Production readiness (monitoring)
+Decisions in [ADR-0031](docs/decisions/0031-monitoring.md); how to use it in [Monitoring](docs/operations/monitoring.md). Migration `0022_monitoring`. OpenAPI v0.20.0.
 
-## Test results (2026-12-17, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
+**What was built:**
+* **Error reports:** a failing request (unexpected error or 5xx), a job that gives up, a failing periodic task or worker poll, and an uncaught exception each become one report per kind of failure, with a count. A report holds the route pattern or job type, the error's name and code and AwardWise source lines, never the message, path or values. Written in batches every five seconds; kept in memory while the database is down.
+* **Worker check-ins** every 30 seconds, removed on a clean stop.
+* **`GET /health/checks`** for an uptime monitor, with `MONITOR_TOKEN`: database, schema, worker, late jobs or events, and recent open reports. 200 or 503, names only. Off without a token.
+* **Operations page** in the staff console, for platform administrators (`operations.read`, `operations.manage`): checks, workers, queues, waiting events, jobs that gave up, error reports; **Mark dealt with** is audited, and a report opens again if the failure recurs.
+* CI now also checks `/health/checks` on the started containers.
+
+**Tests:** `tests/unit/monitoring.test.js` (9) and `tests/integration/monitoring.test.js` (6). **Mutation checks**, each caught and reverted: requests not reported; message stored as the error name; real path stored instead of the route pattern; retries reported; check-in left behind on stop; any token accepted; unserved queues counted as late; stopped workers counted as running; resolving not audited; recurrence left dealt with; publishers given operations.
+
+**Tried live (2026-12-18, development):** with the API and worker running, `/health/checks` answered 200. After the worker was killed without a clean stop, it answered 503 with `worker: problem` once the 120 seconds had passed. The Operations page itself has not been viewed in a browser.
+
+**Not built:** an uptime monitor and who it alerts (deployment); a hosted error service; metrics for Prometheus.
+
+## Current milestone
+**Milestone 015** (production readiness) has started: people can close their account (ADR-0029), backups can be made, restored and rehearsed (ADR-0030), CI runs on GitHub Actions, and failures are recorded and watched (ADR-0031). **Milestone 014** (billing) is set aside. **Milestone 013** (payroll data, ADR-0028) is built except a first live provider: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+
+## Test results (2026-12-18, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
 
 | Suite | Command | Tests | Result |
 |---|---|---|---|
-| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements) | `npm run test:unit` | 253 | ✅ 253 pass |
-| Integration (real DB and HTTP; local fixture server, no live network; employer and employee portal acceptance; payroll; account closure; backups and restores) | `npm run test:integration` | 281 | ✅ 281 pass |
+| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements; monitoring) | `npm run test:unit` | 262 | ✅ 262 pass |
+| Integration (real DB and HTTP; local fixture server, no live network; employer and employee portal acceptance; payroll; account closure; backups and restores; monitoring) | `npm run test:integration` | 287 | ✅ 287 pass |
 | Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records, employee access, sharing and disputes; payroll guards; account closure) | `npm run test:security` | 170 | ✅ 170 pass |
-| Syntax | `npm run check` | 217 files | ✅ |
+| Syntax | `npm run check` | 221 files | ✅ |
 
 **Milestone 007 verification:**
 * **Mutation checks**, each caught and then reverted:
@@ -826,4 +842,4 @@ Decisions in [ADR-0030](docs/decisions/0030-backups.md); how to run them in [Bac
 7. **Try the employee portal** at `/my/`. An employee sees a pay check only after the employer shares it from the assessment page (final; a reassessment stays shared).
 8. **Try payroll import** at `/portal/` → Payroll: connect a CSV source, import a pay run export, map its pay codes, then assess the pay run.
 9. **Product owner decision for 013:** which payroll provider to connect first (Employment Hero, Xero, MYOB or Deputy), and an account or sandbox to verify its current API against. Until then only CSV import is offered.
-10. **Next in order:** the rest of Milestone 015, starting with monitoring and error reporting; or 013's provider once an account is available.
+10. **Next in order:** the rest of Milestone 015, next the security and privacy reviews; or 013's provider once an account is available.

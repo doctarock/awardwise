@@ -9,6 +9,7 @@ import { createHttpHandler } from '#platform/http/handler.js';
 import { createRateLimiter } from '#platform/http/rate-limit.js';
 import { createRouter } from '#platform/http/router.js';
 import { createStorage } from '#platform/storage.js';
+import { createErrorReporter } from '#platform/monitoring.js';
 import { loadPermissionCatalog } from '#organisations/permissions.js';
 import { createRouteDefiner } from './routing.js';
 import { registerHealthRoutes } from './routes/health.js';
@@ -28,6 +29,7 @@ import { registerProgressionRoutes } from './routes/progression.js';
 import { registerPortalRoutes } from './routes/portal.js';
 import { registerEmployeeRoutes } from './routes/employee.js';
 import { registerPayrollRoutes } from './routes/payroll.js';
+import { registerOperationsRoutes } from './routes/operations.js';
 
 const SITE_DIR = fileURLToPath(new URL('../../site/public/', import.meta.url));
 const ADMIN_DIR = fileURLToPath(new URL('../../admin/public/', import.meta.url));
@@ -44,13 +46,15 @@ const OPENAPI_PATH = fileURLToPath(new URL('../../../docs/api/openapi.json', imp
  *   expectedSchemaVersion: number,
  *   version?: string,
  *   storage?: ReturnType<typeof createStorage>,
+ *   errorReporter?: ReturnType<typeof createErrorReporter> | null,
  * }} deps
  */
-export async function createApp({ config, logger, pool, expectedSchemaVersion, version = '0.0.0', storage = createStorage(config) }) {
+export async function createApp({ config, logger, pool, expectedSchemaVersion, version = '0.0.0', storage = createStorage(config), errorReporter }) {
+  const reporter = errorReporter === undefined ? createErrorReporter({ pool, logger, service: 'api', version }) : errorReporter;
   const router = createRouter();
   const openapi = JSON.parse(await readFile(OPENAPI_PATH, 'utf8'));
   const catalog = await loadPermissionCatalog(pool);
-  const services = { pool, expectedSchemaVersion, version, openapi };
+  const services = { pool, expectedSchemaVersion, version, openapi, config };
 
   // Infrastructure routes (no session, not tenant data).
   registerHealthRoutes(router);
@@ -73,6 +77,7 @@ export async function createApp({ config, logger, pool, expectedSchemaVersion, v
   registerPortalRoutes(define, { catalog });
   registerEmployeeRoutes(define);
   registerPayrollRoutes(define, { catalog });
+  registerOperationsRoutes(define, { config });
 
   const rateLimiter = createRateLimiter({ windowMs: config.RATE_LIMIT_WINDOW_MS, max: config.RATE_LIMIT_MAX });
   const handler = createHttpHandler({
@@ -81,6 +86,7 @@ export async function createApp({ config, logger, pool, expectedSchemaVersion, v
     config,
     rateLimiter,
     services,
+    errorReporter: reporter,
     staticRoots: [
       { prefix: '/admin/', dir: ADMIN_DIR },
       { prefix: '/account/', dir: ACCOUNT_DIR },
@@ -89,5 +95,15 @@ export async function createApp({ config, logger, pool, expectedSchemaVersion, v
       { prefix: '/', dir: SITE_DIR },
     ],
   });
-  return { handler, router, catalog, close: () => rateLimiter.stop() };
+  return {
+    handler,
+    router,
+    catalog,
+    errorReporter: reporter,
+    /** Stops the rate limiter and writes any error reports still collected. */
+    close: async () => {
+      rateLimiter.stop();
+      await reporter?.stop();
+    },
+  };
 }

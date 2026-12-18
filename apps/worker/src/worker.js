@@ -9,6 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { createLogger } from '#platform/logger.js';
 import { createStorage } from '#platform/storage.js';
 import { createWorker } from '#platform/worker-runtime.js';
+import { createErrorReporter } from '#platform/monitoring.js';
 import { buildRegistry, defaultModules } from './registry.js';
 
 async function main() {
@@ -28,6 +29,7 @@ async function main() {
   const pool = createPoolFromConfig(config, logger, 'awardwise-worker');
   const pkg = JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8'));
   const storage = createStorage(config);
+  const errorReporter = createErrorReporter({ pool, logger, service: 'worker', version: pkg.version });
   const { handlers, subscriptions, periodicTasks } = buildRegistry(defaultModules({ config, storage, version: pkg.version }));
 
   const worker = createWorker({
@@ -41,6 +43,8 @@ async function main() {
     concurrency: config.WORKER_CONCURRENCY,
     pollIntervalMs: config.WORKER_POLL_INTERVAL_MS,
     lockTimeoutMs: config.WORKER_LOCK_TIMEOUT_MS,
+    errorReporter,
+    heartbeat: { version: pkg.version },
   });
   worker.start();
 
@@ -57,7 +61,13 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('unhandledRejection', (reason) => {
     logger.fatal('unhandled promise rejection', { err: reason });
+    errorReporter.report({ kind: 'process', location: 'unhandledRejection', err: reason });
     shutdown('unhandledRejection');
+  });
+  process.on('uncaughtException', (err) => {
+    logger.fatal('uncaught exception', { err });
+    errorReporter.report({ kind: 'process', location: 'uncaughtException', err });
+    shutdown('uncaughtException');
   });
 }
 

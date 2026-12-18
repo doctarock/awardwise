@@ -55,6 +55,9 @@ jobs:
     name: Containers
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      # Made for this run only, so the monitor check can be tried.
+      MONITOR_TOKEN: ci-only-monitor-token-not-a-secret-0123456789
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,6 +68,10 @@ jobs:
         run: curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-all-errors http://127.0.0.1:3000/health/ready
       - name: The worker is running
         run: timeout 30 sh -c 'until docker compose logs worker | grep "worker started"; do sleep 1; done'
+      - name: The monitor check passes
+        run: |
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            -H "Authorization: Bearer $MONITOR_TOKEN" http://127.0.0.1:3000/health/checks
       - name: Back up, restore and compare
         run: |
           BACKUP_ENCRYPTION_KEY="$(openssl rand -base64 32)"

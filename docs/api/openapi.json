@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AwardWise API",
-    "version": "0.19.0",
+    "version": "0.20.0",
     "summary": "Australian employment awards and workplace compliance platform.",
     "description": "Versioned REST API. All successful responses use the envelope `{ \"data\": ..., \"meta\"?: ... }`; errors use `{ \"error\": { \"code\", \"message\", \"details\"?, \"requestId\" } }`. Every response carries an `x-request-id` header.\n\nAuthentication: a session cookie (`aw_session`, HttpOnly, SameSite=Lax) issued by register/login. Unsafe methods on authenticated routes require the `x-csrf-token` header (value returned by register, login and `GET /api/v1/identity/me`). Requests carrying an `Origin` header must be same-origin.\n\nTenant-scoped resources live under `/api/v1/organisations/{orgId}`. Callers who are not active members receive 404, not 403. Each operation lists the permission it needs in `x-awardwise-permission`.\n\nDates are `YYYY-MM-DD` strings. Lists that can grow without bound use cursor pagination (`limit`, `cursor`, `meta.page.nextCursor`).\n\nKnowledgebase: published legal information (`/api/v1/instruments…`) is readable by any signed-in user. Staff-only administration lives under `/api/v1/admin` (callers without a platform role receive 404). Money and percentages are decimal strings. The `x-awardwise-platform-permission` extension names the staff permission an admin operation needs."
   },
@@ -13735,6 +13735,186 @@
           }
         }
       }
+    },
+    "/health/checks": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "operationId": "getMonitorChecks",
+        "summary": "Checks for an uptime monitor",
+        "description": "Readiness, plus whether a worker has checked in, whether jobs or events are waiting past their time, and whether there are open error reports from the last MONITOR_ERROR_WINDOW_HOURS. 200 when all are ok, otherwise 503. Needs MONITOR_TOKEN as a bearer token; 404 when no token is configured. Not rate limited.",
+        "security": [
+          {
+            "monitorToken": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "All ok.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorChecksResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Monitoring is not configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "At least one problem.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonitorChecksResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/operations": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "getOperations",
+        "summary": "Worker, queue and failure status (platform administrators)",
+        "description": "The same checks as /health/checks with the detail behind them: workers and when they last checked in, queues, waiting events, jobs that failed for good in the last 7 days, and counts of open error reports.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Status."
+          }
+        },
+        "x-awardwise-platform-permission": "operations.read"
+      }
+    },
+    "/api/v1/admin/operations/errors": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "listErrorReports",
+        "summary": "Error reports (platform administrators)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "resolved",
+                "all"
+              ],
+              "default": "open"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ErrorReport"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "x-awardwise-platform-permission": "operations.read"
+      }
+    },
+    "/api/v1/admin/operations/errors/{errorId}/resolve": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "operationId": "resolveErrorReport",
+        "summary": "Mark an error report dealt with (platform administrators)",
+        "description": "Audited. The report opens again if the failure happens again.",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "errorId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "x-csrf-token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The report."
+          },
+          "404": {
+            "description": "No such report."
+          }
+        },
+        "x-awardwise-platform-permission": "operations.manage"
+      }
     }
   },
   "components": {
@@ -21281,6 +21461,177 @@
             }
           }
         }
+      },
+      "MonitorChecksResponse": {
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "required": [
+              "status",
+              "checks"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "problem"
+                ]
+              },
+              "checks": {
+                "type": "object",
+                "properties": {
+                  "database": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "problem",
+                      "unknown",
+                      "fail",
+                      "pending_migrations"
+                    ]
+                  },
+                  "schema": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "problem",
+                      "unknown",
+                      "fail",
+                      "pending_migrations"
+                    ]
+                  },
+                  "worker": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "problem",
+                      "unknown",
+                      "fail",
+                      "pending_migrations"
+                    ]
+                  },
+                  "queue": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "problem",
+                      "unknown",
+                      "fail",
+                      "pending_migrations"
+                    ]
+                  },
+                  "errors": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "problem",
+                      "unknown",
+                      "fail",
+                      "pending_migrations"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "ErrorReport": {
+        "type": "object",
+        "description": "Where AwardWise failed. Never a message, payload or value (ADR-0031).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "service": {
+            "type": "string",
+            "enum": [
+              "api",
+              "worker"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "request",
+              "job",
+              "task",
+              "worker",
+              "process"
+            ]
+          },
+          "location": {
+            "type": "string",
+            "description": "Route pattern, job type or task name."
+          },
+          "errorName": {
+            "type": "string"
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "frames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AwardWise source lines, newest first."
+          },
+          "occurrences": {
+            "type": "integer"
+          },
+          "firstSeenAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastRequestId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Find the full message in the logs with this."
+          },
+          "lastVersion": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "resolvedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "reopenedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
       }
     },
     "responses": {
@@ -21378,6 +21729,11 @@
         "in": "cookie",
         "name": "aw_session",
         "description": "Opaque session token set by register/login."
+      },
+      "monitorToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "MONITOR_TOKEN, for an uptime monitor (ADR-0031)."
       }
     }
   }

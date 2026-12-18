@@ -23,13 +23,17 @@ import { serveStatic } from './static.js';
  *   rateLimiter?: ReturnType<import('./rate-limit.js').createRateLimiter>,
  *   staticRoots?: { prefix: string, dir: string }[],
  *   services?: object,
+ *   errorReporter?: ReturnType<import('../monitoring.js').createErrorReporter> | null,
  * }} deps
  */
-export function createHttpHandler({ router, logger, config, rateLimiter, staticRoots = [], services = {} }) {
+export function createHttpHandler({ router, logger, config, rateLimiter, staticRoots = [], services = {}, errorReporter = null }) {
   const headers = securityHeaders({ production: config.NODE_ENV === 'production' });
 
-  function sendError(res, err, requestId, log) {
+  function sendError(res, err, requestId, log, location) {
     let appErr = err;
+    if (!(err instanceof AppError) || err.status >= 500) {
+      errorReporter?.report({ kind: 'request', location, err, requestId });
+    }
     if (!(err instanceof AppError)) {
       log.error('unhandled error', { err });
       appErr = new AppError('internal_error', 'An unexpected error occurred.', { status: 500, expose: false });
@@ -70,6 +74,8 @@ export function createHttpHandler({ router, logger, config, rateLimiter, staticR
       else log.info('request', fields);
     });
 
+    // The route pattern, never the path, which can hold identifiers.
+    let location = `${req.method} (no route)`;
     try {
       if (rateLimiter && !url.pathname.startsWith('/health/')) {
         const r = rateLimiter.hit(clientIp(req, config.TRUST_PROXY));
@@ -80,6 +86,7 @@ export function createHttpHandler({ router, logger, config, rateLimiter, staticR
 
       const match = router.match(req.method ?? 'GET', url.pathname);
       if (match && 'route' in match) {
+        location = `${req.method} ${match.route.pattern}`;
         const ctx = {
           req,
           res,
@@ -119,7 +126,7 @@ export function createHttpHandler({ router, logger, config, rateLimiter, staticR
       }
       throw new NotFoundError();
     } catch (err) {
-      sendError(res, err, requestId, log);
+      sendError(res, err, requestId, log, location);
     }
   };
 }

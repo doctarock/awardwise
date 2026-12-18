@@ -83,6 +83,7 @@ tables; they call each other's public functions or react to outbox events.
 | 13 | Subscription billing | `billing` | Plans, versions, entitlements, billing-provider abstraction, webhooks | 014 ⏸ set aside |
 | 14 | Administration & audit | `admin`, `audit` | Audit events, row history, access history ✅; admin console (003+) | 002 / 003+ |
 | — | Backups | `backup` (run by an operator or scheduler) | Encrypted backups of the database and stored files, restore, restore drill (ADR-0030) | 015 ✅ |
+| — | Monitoring | `platform` (monitoring), staff console | Error reports without messages, worker check-ins, `/health/checks` for an uptime monitor, Operations page (ADR-0031) | 015 ✅ |
 | — | AI assistance | `ai` | Provider abstraction, schema-validated outputs, provenance labelling | 005 / 008 |
 
 ## Repository structure

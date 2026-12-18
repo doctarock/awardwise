@@ -11,13 +11,15 @@ export const PLATFORM_PERMISSIONS = Object.freeze({
   INGEST_REVIEW: 'ingest.review', // acknowledge or dismiss detected changes; request a check
   INGEST_MANAGE: 'ingest.manage', // create, change, enable and disable feeds
   AUDIT_READ: 'platform_audit.read',
+  OPERATIONS_READ: 'operations.read',     // worker, queue and error reports (ADR-0031)
+  OPERATIONS_MANAGE: 'operations.manage', // mark error reports dealt with
 });
 
 const P = PLATFORM_PERMISSIONS;
 const ROLE_PERMISSIONS = {
   kb_editor: [P.KB_READ, P.KB_EDIT, P.INGEST_READ, P.INGEST_REVIEW],
   kb_publisher: [P.KB_READ, P.KB_EDIT, P.KB_PUBLISH, P.INGEST_READ, P.INGEST_REVIEW, P.INGEST_MANAGE],
-  platform_admin: [P.KB_READ, P.KB_EDIT, P.KB_PUBLISH, P.INGEST_READ, P.INGEST_REVIEW, P.INGEST_MANAGE, P.AUDIT_READ],
+  platform_admin: [P.KB_READ, P.KB_EDIT, P.KB_PUBLISH, P.INGEST_READ, P.INGEST_REVIEW, P.INGEST_MANAGE, P.AUDIT_READ, P.OPERATIONS_READ, P.OPERATIONS_MANAGE],
 };
 
 export const PLATFORM_ROLES = Object.keys(ROLE_PERMISSIONS);

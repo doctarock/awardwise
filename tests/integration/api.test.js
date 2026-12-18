@@ -28,7 +28,7 @@ before(async () => {
 });
 after(async () => {
   for (const { server, app } of servers) {
-    app.close();
+    await app.close();
     await new Promise((r) => server.close(r));
   }
   await pool.end();

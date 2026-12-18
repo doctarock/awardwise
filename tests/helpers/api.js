@@ -19,7 +19,7 @@ export async function startApi(pool, env = {}) {
     config,
     client: () => new ApiClient(baseUrl),
     async stop() {
-      app.close();
+      await app.close();
       server.closeAllConnections();
       await new Promise((r) => server.close(r));
     },

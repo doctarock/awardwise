@@ -98,6 +98,15 @@ export const CONFIG_SCHEMA = {
   MAIL_SMTP_PASSWORD: { type: 'string', secret: true },
   MAIL_SMTP_TIMEOUT_MS: { type: 'int', min: 1000, max: 300_000, default: 30_000 },
 
+  // Monitoring (ADR-0031). GET /health/checks answers only with this token; unset, it is off.
+  MONITOR_TOKEN: { type: 'string', secret: true },
+  // A worker that has not checked in for this long is counted as stopped (they check in every 30 s).
+  MONITOR_WORKER_STALE_SECONDS: { type: 'int', min: 60, max: 3600, default: 120 },
+  // A job or event waiting longer than this past its time is a problem.
+  MONITOR_QUEUE_DELAY_MINUTES: { type: 'int', min: 1, max: 1440, default: 15 },
+  // An open error report seen within this many hours is a problem.
+  MONITOR_ERROR_WINDOW_HOURS: { type: 'int', min: 1, max: 720, default: 24 },
+
   // Backups (ADR-0030). Used by scripts/backup.js; the API reads only the retention, to tell people.
   BACKUP_PATH: { type: 'string', default: './var/backups' },
   // 32 random bytes, base64: npm run backup -- key. Losing it loses the backups.
@@ -219,6 +228,9 @@ export function loadConfig(env = process.env, options = {}) {
     }
   }
   // The investigation service receives facts about employees: local only (ADR-0019).
+  if (out.MONITOR_TOKEN !== undefined && out.MONITOR_TOKEN.length < 32) {
+    problems.push('MONITOR_TOKEN must be at least 32 characters');
+  }
   if (out.INVESTIGATION_SERVICE_URL) {
     if (!out.INVESTIGATION_SERVICE_TOKEN || out.INVESTIGATION_SERVICE_TOKEN.length < 32) {
       problems.push('INVESTIGATION_SERVICE_TOKEN must be set (at least 32 characters) when INVESTIGATION_SERVICE_URL is set');

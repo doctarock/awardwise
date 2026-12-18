@@ -26,7 +26,7 @@ of it is placeholder-only.
 
 > **014 is set aside** for now (product owner, 2026-12-16). The work done, everything but a payment provider, is on the local branch `billing`.
 >
-> **015 status:** closing an account (ADR-0029) and backups with a restore drill (ADR-0030) are built. The rest of the milestone is not started.
+> **015 status:** built: closing an account (ADR-0029), backups with a restore drill (ADR-0030), CI on GitHub Actions, and monitoring with error reports (ADR-0031). Not started: security and privacy reviews, encryption at rest, retention limits and deleting an organisation, load tests, time-limited support access.
 
 ## Initial vertical slice (from Milestone 003 onward)
 

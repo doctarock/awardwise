@@ -44,6 +44,10 @@ It uses no secrets and calls no live services. The real-award checks (`npm run v
 
 Actions are pinned to a commit. To update one, take the commit of its new release and change the version in the comment beside it.
 
+## Monitoring
+
+The staff console's **Operations** page (platform administrators) shows workers, queues, jobs that gave up and error reports. To try the uptime check, set `MONITOR_TOKEN` (32+ characters) and request `/health/checks` with `Authorization: Bearer <token>`. See [monitoring](monitoring.md).
+
 ## Staff (platform administrator) roles
 
 The knowledgebase admin console is at http://localhost:3000/admin/. Staff roles are granted only by an operator with schema-owner credentials:

@@ -53,7 +53,7 @@ async function main() {
     server.close();
     server.closeIdleConnections();
     await new Promise((r) => server.once('close', r));
-    app.close();
+    await app.close();
     await pool.end();
     logger.info('shutdown complete');
     process.exit(0);
@@ -62,7 +62,13 @@ async function main() {
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('unhandledRejection', (reason) => {
     logger.fatal('unhandled promise rejection', { err: reason });
+    app.errorReporter?.report({ kind: 'process', location: 'unhandledRejection', err: reason });
     shutdown('unhandledRejection');
+  });
+  process.on('uncaughtException', (err) => {
+    logger.fatal('uncaught exception', { err });
+    app.errorReporter?.report({ kind: 'process', location: 'uncaughtException', err });
+    shutdown('uncaughtException');
   });
 }
 

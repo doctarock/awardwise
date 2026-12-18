@@ -40,6 +40,8 @@ services:
       INGEST_ALLOWED_HOSTS: ${INGEST_ALLOWED_HOSTS:-}
       # FWC MAPD API key: pass through from the shell; never commit it.
       FWC_MAPD_SUBSCRIPTION_KEY: ${FWC_MAPD_SUBSCRIPTION_KEY:-}
+      # Turns on /health/checks for an uptime monitor (docs/operations/monitoring.md).
+      MONITOR_TOKEN: ${MONITOR_TOKEN:-}
     healthcheck:
       disable: true
     depends_on:

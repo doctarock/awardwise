@@ -35,7 +35,13 @@ platform.jobs              (id, queue, job_type, payload, organisation_id, idemp
 platform.outbox_events     (id bigint, event_id uuid UNIQUE, aggregate_type, aggregate_id,
                             event_type, payload, organisation_id, occurred_at,
                             dispatched_at, dispatch_attempts)
+platform.error_reports     (id, fingerprint UNIQUE, service, kind, location, error_name, error_code,
+                            frames[], occurrences, first_seen_at, last_seen_at, last_request_id,
+                            last_version, resolved_at, resolved_by, reopened_at)       -- 0022, ADR-0031
+platform.worker_heartbeats (worker_id PK, queues[], version, started_at, seen_at)     -- 0022, ADR-0031
 ```
+
+> **Error reports hold locations, never messages or values** (ADR-0031): the route pattern or job type, the error's name and code, and AwardWise source lines. One row per kind of failure; it opens again if the failure recurs after being marked dealt with.
 
 ## Milestone 002 — identity, tenancy, workforce core
 
