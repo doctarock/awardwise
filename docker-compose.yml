@@ -2,6 +2,7 @@
 #
 #   docker compose up -d postgres         database only (run api/worker on the host)
 #   docker compose up --build             full stack: postgres, migrate, api, worker
+#   docker compose run --rm --build backup [create|drill|status|...]   backups of the full stack
 #
 # Credentials here are development defaults and must never be used elsewhere.
 name: awardwise
@@ -77,6 +78,20 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Not started by "up". Needs BACKUP_ENCRYPTION_KEY in the shell or .env.
+  backup:
+    build:
+      context: .
+      target: backup
+    profiles: [backup]
+    environment:
+      <<: *app-env
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:-}
+    volumes:
+      - storage:/app/var/storage:ro
+      - backups:/backups
+
 volumes:
   pgdata:
   storage:
+  backups:

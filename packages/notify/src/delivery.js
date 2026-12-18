@@ -68,7 +68,9 @@ export function createDeliverHandler({ mailer }) {
       let emails = 0;
       for (const item of items) {
         if (!isKind(item.kind)) throw new PermanentJobError(`Unknown notification kind ${item.kind}.`);
-        for (const userId of new Set(item.recipients)) {
+        // Someone may have closed their account since the event.
+        const recipients = (await c.query("SELECT id FROM identity.users WHERE id = ANY($1::uuid[]) AND status <> 'closed'", [[...new Set(item.recipients)]])).rows;
+        for (const { id: userId } of recipients) {
           const created = (await c.query(
             `INSERT INTO notify.notifications (user_id, kind, title, body, link, source_event_id)
              VALUES ($1, $2, $3, $4, $5, $6)

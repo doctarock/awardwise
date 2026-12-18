@@ -90,6 +90,35 @@ export function planMigrations(files, applied) {
   return pending;
 }
 
+/** Functions a migration hands to another role: [{ schema, role }], one entry per pair. */
+export function ownershipHandovers(sql) {
+  const found = new Map();
+  for (const [, schema, role] of sql.matchAll(/^ALTER FUNCTION ([a-z_]+)\.[^;]*? OWNER TO ([a-z_]+);/gm)) {
+    if (role !== 'current_user') found.set(`${schema}.${role}`, { schema, role });
+  }
+  return [...found.values()];
+}
+
+/**
+ * Run `fn` while the roles named in `handovers` may create in the schema.
+ * PostgreSQL asks that of a function's new owner unless a superuser makes the
+ * change, and the production owner is not one. Must run inside a transaction:
+ * the privilege is never visible outside it.
+ */
+export async function withOwnershipHandover(client, handovers, fn) {
+  const granted = [];
+  for (const { schema, role } of handovers) {
+    const { rows: [r] } = await client.query('SELECT to_regnamespace($1) IS NOT NULL AS schema, to_regrole($2) IS NOT NULL AS role', [schema, role]);
+    if (!r.schema) continue;
+    if (!r.role) await client.query(`CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT`);
+    await client.query(`GRANT CREATE ON SCHEMA ${schema} TO ${role}`);
+    granted.push({ schema, role });
+  }
+  const result = await fn();
+  for (const { schema, role } of granted) await client.query(`REVOKE CREATE ON SCHEMA ${schema} FROM ${role}`);
+  return result;
+}
+
 /**
  * Apply all pending migrations.
  * @param {import('pg').Pool} pool  a pool connected as the schema owner
@@ -109,7 +138,7 @@ export async function migrateUp(pool, { dir = DEFAULT_MIGRATIONS_DIR, logger } =
         logger?.info('applying migration', { migration: m.file });
         try {
           await client.query('BEGIN');
-          await client.query(m.sql);
+          await withOwnershipHandover(client, ownershipHandovers(m.sql), () => client.query(m.sql));
           await client.query(
             'INSERT INTO platform.schema_migrations (version, name, checksum, execution_ms) VALUES ($1, $2, $3, $4)',
             [m.version, m.name, m.checksum, Date.now() - started],

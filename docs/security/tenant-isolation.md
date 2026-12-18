@@ -16,6 +16,7 @@ Decisions: [ADR-0003](../decisions/0003-rls-tenant-isolation.md), [ADR-0007](../
 | Credential theft from the database | Password and session-token hashes are not readable by the app role (column privileges) | `password hashes and session token hashes are unreadable …` |
 | Audit tampering | No UPDATE/DELETE on audit tables; row history written only by trigger | `audit records are append-only …` |
 | Over-privileged application | `awardwise_app` is NOSUPERUSER, NOBYPASSRLS, owns nothing, no DDL, no DELETE | database and catalogue tests |
+| A restored backup loses a protection, or is read by someone else | Every policy, trigger, constraint, function, owner and privilege is compared with the original before a restore passes; backups are encrypted (ADR-0030) | `tests/integration/backup.test.js` |
 | A new table or bypass slips in unreviewed | Catalogue tests: RLS on every domain table, a tenant policy on every tenant table, a pinned SECURITY DEFINER allow-list, no PUBLIC grants | `catalogue invariants` suite |
 
 RLS doesn't defend against arbitrary SQL executed as `awardwise_app` (e.g. SQL
@@ -67,6 +68,9 @@ DEFINER functions it owns:
 | `identity.verify_email(token_hash)` | Redeems an emailed verification link, which may be opened without a session (ADR-0013). Live, single-use, purpose-checked, and only while the account still has the address it was sent to |
 | `identity.reset_password(token_hash, scrypt_hash)` | Redeems a password-reset link (ADR-0013). Live, single-use, purpose-checked; revokes every session and every other reset link |
 | `workforce.accept_invitation(token_hash)` | The invited person is not a member, so cannot see the invitation (ADR-0014). Live, single-use; creates a *claimed* link for the signed-in account only, which grants nothing until another member verifies it |
+| `identity.account_closure_organisations()` | Outside an organisation context a person sees only their own membership, not whether another owner exists (ADR-0029). Answers only for the caller's own organisations: leave, close or needs another owner |
+| `identity.account_name_is_kept()` | Whether the caller's name stays on what they did; one rule for the preview and for closing (ADR-0029). Returns only yes or no |
+| `identity.close_account()` | Erases the caller's own personal rows, which the application role may not delete (ADR-0029). Takes no argument, so it cannot name anyone else; refuses staff, an only owner with people or records, and links not yet ended |
 | `kb.auto_publish(extraction, allow_synthetic)` | Co-signed automatic publication (ADR-0012). Owned by the NOLOGIN role `awardwise_autopublish`, which no role can assume; executable only by the ingest role; re-verifies every condition in SQL |
 | `audit.capture_row_change()` | Trigger writing tamper-proof row history |
 

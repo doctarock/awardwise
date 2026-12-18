@@ -142,7 +142,7 @@ async function sourcesView() {
       route();
     });
   } },
-  field('Key', 'key', { required: true, placeholder: 'fwc-mapd', pattern: '[a-z0-9][a-z0-9_-]{1,62}' }),
+  field('Key', 'key', { required: true, placeholder: 'fwc-mapd', pattern: '[a-z0-9][a-z0-9_\\-]{1,62}' }),
   field('Name', 'name', { required: true }),
   field('Authority', 'authority', { required: true, placeholder: 'Fair Work Commission' }),
   select('Kind', 'kind', [['api', 'API'], ['website', 'Website'], ['document', 'Document'], ['manual', 'Manual entry']]),
@@ -596,7 +596,7 @@ async function ingestView() {
       location.hash = `#/ingest/feeds/${r.data.id}`;
     });
   } },
-  field('Key', 'key', { required: true, placeholder: 'ma000004-award-document', pattern: '[a-z0-9][a-z0-9_-]{1,62}' }),
+  field('Key', 'key', { required: true, placeholder: 'ma000004-award-document', pattern: '[a-z0-9][a-z0-9_\\-]{1,62}' }),
   field('Name', 'name', { required: true }),
   select('Source', 'sourceId', sources.map((x) => [x.id, `${x.name}${x.termsReviewedOn ? '' : ' (terms not reviewed)'}`])),
   select('Connector', 'connector', connectors.map((c) => [c.key, `${c.label}${c.configured ? '' : ' (no key configured)'}`])),

@@ -6,6 +6,10 @@
  *   putObject(key, buffer, { contentType })  idempotent; never overwrites different bytes
  *   getObjectStream(key)                     Readable stream, or throws NotFoundError
  *   headObject(key)                          { size } or null
+ *   deletePrefix(prefix)                     removes evidence: one object, or a person's folder ("evidence/<user>/")
+ *
+ * Only evidence can be deleted. Source documents and other preserved bytes
+ * are the record of what was published and are refused.
  *
  * Source documents use content-addressed keys (sha256/ab/cd/<hash>), so an
  * object can never be silently replaced. The S3-compatible driver is planned
@@ -14,7 +18,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, rename, stat, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { NotFoundError } from './errors.js';
 
@@ -29,6 +33,8 @@ export function contentKey(hash) {
   if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error('Invalid sha256 hash');
   return `sha256/${hash.slice(0, 2)}/${hash.slice(2, 4)}/${hash}`;
 }
+
+const DELETABLE = /^evidence\/[0-9a-f-]{36}\/([0-9a-f-]{36})?$/;
 
 function assertKey(key) {
   if (!KEY.test(key) || key.includes('..') || key.includes('//')) throw new Error(`Invalid storage key: ${key}`);
@@ -62,6 +68,10 @@ export function createFilesystemStorage(root) {
     async headObject(key) {
       const info = await stat(resolve(key)).catch(() => null);
       return info?.isFile() ? { size: info.size } : null;
+    },
+    async deletePrefix(prefix) {
+      if (!DELETABLE.test(prefix)) throw new Error(`Refusing to delete from storage: ${prefix}`);
+      await rm(resolve(prefix.replace(/\/$/, '')), { recursive: true, force: true });
     },
     async getObjectStream(key) {
       const file = resolve(key);

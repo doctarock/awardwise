@@ -98,6 +98,20 @@ export const CONFIG_SCHEMA = {
   MAIL_SMTP_PASSWORD: { type: 'string', secret: true },
   MAIL_SMTP_TIMEOUT_MS: { type: 'int', min: 1000, max: 300_000, default: 30_000 },
 
+  // Backups (ADR-0030). Used by scripts/backup.js; the API reads only the retention, to tell people.
+  BACKUP_PATH: { type: 'string', default: './var/backups' },
+  // 32 random bytes, base64: npm run backup -- key. Losing it loses the backups.
+  BACKUP_ENCRYPTION_KEY: { type: 'string', secret: true },
+  BACKUP_RETENTION_DAYS: { type: 'int', min: 1, max: 3650, default: 30 },
+  // "backup status" fails when the newest backup is older than this.
+  BACKUP_MAX_AGE_HOURS: { type: 'int', min: 1, max: 8760, default: 26 },
+  // Where pg_dump and pg_restore are: a folder, or a running PostgreSQL container. Neither: the PATH.
+  PG_TOOLS_PATH: { type: 'string' },
+  PG_TOOLS_CONTAINER: { type: 'string' },
+  RESTORE_DATABASE_URL: { type: 'url', protocols: ['postgres:', 'postgresql:'], secret: true },
+  RESTORE_APP_DATABASE_URL: { type: 'url', protocols: ['postgres:', 'postgresql:'], secret: true },
+  RESTORE_STORAGE_PATH: { type: 'string' },
+
   WORKER_ID: { type: 'string' },
   // 'notify' carries notification and email jobs (ADR-0013).
   WORKER_QUEUES: { type: 'list', default: ['default', 'notify', 'investigate', 'compliance', 'rules'] },

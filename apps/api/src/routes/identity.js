@@ -15,6 +15,7 @@ import {
   authenticate, changePassword, clearThrottle, createSession, getCurrentUser, hitThrottle,
   listSessions, registerUser, revokeSession, toUserDto, updateProfile,
 } from '#identity/service.js';
+import { closeAccount, previewClosure } from '#identity/closure.js';
 import { issueEmailToken, resetPasswordWithToken, verifyEmailToken } from '#identity/email-tokens.js';
 import { csrfTokenFor, SESSION_COOKIE, throttleKey } from '#identity/tokens.js';
 import { listMyOrganisations, toOrganisationDto } from '#organisations/service.js';
@@ -27,6 +28,8 @@ export const LOGIN_LIMITS = {
   verificationPerUser: { windowSeconds: 60 * 60, max: 5 },
   resetPerEmail: { windowSeconds: 60 * 60, max: 3 },
   resetPerIp: { windowSeconds: 60 * 60, max: 20 },
+  // Closing an account asks for the password again (ADR-0029)
+  closePerUser: { windowSeconds: 15 * 60, max: 5 },
   redeemPerIp: { windowSeconds: 15 * 60, max: 30 },
 };
 
@@ -45,6 +48,7 @@ const PASSWORD_SHAPE = {
   currentPassword: { type: 'string', required: true, trim: false, max: 1024 },
   newPassword: { type: 'string', required: true, trim: false, max: 1024 },
 };
+const CLOSE_SHAPE = { password: { type: 'string', required: true, trim: false, max: 1024 } };
 const PROFILE_SHAPE = { displayName: { type: 'string', required: true, max: 200 } };
 const TOKEN_FIELD = { type: 'string', required: true, max: 100 };
 const VERIFY_SHAPE = { token: TOKEN_FIELD };
@@ -189,6 +193,25 @@ export function registerIdentityRoutes(define, { pool, config }) {
       return noContent();
     },
   });
+
+  // ---------------------------------------------------------------- closing the account (ADR-0029)
+
+  define({
+    method: 'GET', path: '/api/v1/identity/closure', auth: 'user',
+    handler: async (ctx) => ok(await previewClosure(ctx.db, { backupRetentionDays: ctx.config.BACKUP_RETENTION_DAYS })),
+  });
+
+  define({
+    method: 'POST', path: '/api/v1/identity/closure', auth: 'user',
+    handler: async (ctx) => {
+      await enforce(pool, throttleKey('close:user', ctx.user.id), LOGIN_LIMITS.closePerUser);
+      await closeAccount(ctx.db, validate(await ctx.body(), CLOSE_SHAPE));
+      // No address is recorded: closing has just removed the others.
+      await recordAuditEvent(ctx.db, { action: 'identity.account_closed', actorUserId: ctx.user.id, targetType: 'user', targetId: ctx.user.id, requestId: ctx.requestId });
+      return ok({ closed: true }, undefined, { 'set-cookie': clearedCookie(ctx.config) });
+    },
+  });
+
   // ---------------------------------------------------------------- email links (ADR-0013)
 
   define({

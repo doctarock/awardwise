@@ -1,0 +1,77 @@
+# Runs every test on every change. No secrets are used and no live services are
+# called; see "Automatic tests" in docs/operations/local-development.md.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      # The development defaults from docker-compose.yml, for a database that
+      # exists only during this run.
+      TEST_DATABASE_URL: postgres://awardwise_app:awardwise_app_dev@localhost:5432/awardwise_test
+      TEST_MIGRATION_DATABASE_URL: postgres://awardwise_owner:awardwise_owner_dev@localhost:5432/awardwise_test
+    steps:
+      # Actions are pinned to a commit, because a tag can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts
+      - name: Known vulnerabilities in dependencies
+        run: npm audit --audit-level=high
+      - name: Syntax
+        run: npm run check
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Start PostgreSQL
+        run: |
+          docker compose up -d --wait postgres
+          # pg_dump must be the server's version, so use the server's own.
+          echo "PG_TOOLS_CONTAINER=$(docker compose ps -q postgres)" >> "$GITHUB_ENV"
+      - name: Integration tests
+        run: npm run test:integration
+      - name: Security tests
+        if: ${{ !cancelled() }}
+        run: npm run test:security
+
+  containers:
+    name: Containers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build, migrate and start everything
+        run: docker compose up -d --build postgres api worker
+      - name: The API is ready
+        run: curl --fail --silent --show-error --retry 20 --retry-delay 2 --retry-all-errors http://127.0.0.1:3000/health/ready
+      - name: The worker is running
+        run: timeout 30 sh -c 'until docker compose logs worker | grep "worker started"; do sleep 1; done'
+      - name: Back up, restore and compare
+        run: |
+          BACKUP_ENCRYPTION_KEY="$(openssl rand -base64 32)"
+          echo "::add-mask::$BACKUP_ENCRYPTION_KEY"
+          export BACKUP_ENCRYPTION_KEY
+          docker compose run --rm --build backup create
+          docker compose run --rm backup drill
+      - name: Logs
+        if: failure()
+        run: docker compose logs --no-color

@@ -162,7 +162,7 @@ describe('invite → claim → verify', () => {
     assert.ok((await mailTo(people.hr.email)).some((m) => m.subject.includes('claims an employee record')));
     const links = (await people.payroll.client.get(`${O()}/employment-links?status=claimed`)).body.data;
     assert.equal(links.length, 1);
-    assert.deepEqual(links[0].claimant, { displayName: 'Synthetic worker', email: people.worker.email, emailVerified: true });
+    assert.deepEqual(links[0].claimant, { displayName: 'Synthetic worker', email: people.worker.email, accountClosed: false, emailVerified: true });
     assert.equal(links[0].employee.familyName, 'Workr');
     assert.equal((await people.payroll.client.post(`${O()}/employment-links/${linkId}/verify`, {})).status, 403);
     assert.equal((await people.hr.client.post(`${O()}/employment-links/${linkId}/reject`, {})).status, 400, 'a reason is needed');

@@ -329,7 +329,58 @@ function accountView() {
   show(h('h1', {}, 'Account'),
     h('section', {}, h('h2', {}, 'Email address'), h('p', {}, me.email), verify),
     h('section', {}, h('h2', {}, 'Profile'), nameForm),
-    h('section', {}, h('h2', {}, 'Password'), h('p', { class: 'muted' }, 'Forgotten it? Sign out and use “Forgot your password?”.')));
+    h('section', {}, h('h2', {}, 'Password'), h('p', { class: 'muted' }, 'Forgotten it? Sign out and use “Forgot your password?”.')),
+    h('section', {}, h('h2', {}, 'Your data'),
+      h('p', {}, h('a', { href: '/api/v1/me/reports/my-records.json', download: '' }, 'Download all your records'), ' (JSON). Open your evidence files from ', h('a', { href: '/my/#/records' }, 'My work'), '.'),
+      h('p', {}, h('a', { href: '#/close-account' }, 'Close your account'))));
+}
+
+const list = (items) => h('ul', {}, items.filter(Boolean).map((t) => h('li', {}, t)));
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** What closing does is decided by the API; this page says it in full before asking. */
+async function closeAccountView() {
+  const { data: p } = await api('GET', '/api/v1/identity/closure');
+  const named = (outcome) => p.organisations.filter((o) => o.outcome === outcome).map((o) => o.name);
+  if (!p.canClose) {
+    show(h('section', {}, h('h1', {}, 'Close your account'), h('p', { class: 'status-warn' }, 'You cannot close your account yet.'),
+      list([
+        ...p.organisations.filter((o) => o.outcome === 'needs_owner').map((o) => [`You are the only owner of ${o.name}. Make someone else an owner first, under `,
+          h('a', { href: `/portal/#/o/${o.id}/members` }, 'Users and roles'), '.']),
+        p.staffRole && 'Your account has an AwardWise staff role. Ask for the role to be removed first.',
+      ]),
+      h('p', {}, h('a', { href: '#/account' }, 'Back to your account'))));
+    return;
+  }
+  const form = h('form', { class: 'stack' },
+    field('Your password', 'password', { type: 'password', required: true, autocomplete: 'current-password' }),
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'understood', required: true }), 'I understand that this cannot be undone'),
+    h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'danger' }, 'Close my account'), h('a', { href: '#/account' }, 'Keep my account')));
+  form.addEventListener('submit', submitting(form, async ({ password }) => {
+    await api('POST', '/api/v1/identity/closure', { password });
+    sessionStorage.clear();
+    setSignedOut();
+    history.replaceState(null, '', '#/sign-in');
+    show(h('section', {}, h('h1', {}, 'Your account is closed'), h('p', {}, 'You have been signed out everywhere, and your personal records have been erased. Your evidence files are being deleted now.')));
+  }));
+  show(h('h1', {}, 'Close your account'),
+    h('section', {}, h('h2', {}, 'Before you go'),
+      h('p', {}, h('a', { href: '/api/v1/me/reports/my-records.json', download: '' }, 'Download all your records'), p.erased.evidence ? [', and open ', h('a', { href: '/my/#/records' }, 'your evidence files'), ' to save the ones you want'] : null, '. You cannot get them afterwards.')),
+    h('section', {}, h('h2', {}, 'What is erased'), list([
+      `Your ${p.nameKept ? '' : 'name, '}email address, password, sign-in details, notifications and settings.`,
+      p.erased.qualifications > 0 && `${plural(p.erased.qualifications, 'qualification')} you recorded.`,
+      p.erased.evidence > 0 && `${plural(p.erased.evidence, 'evidence file')}. Employers can no longer open anything you shared.`,
+      ...named('close').map((name) => `${name} closes: you are its only member and it has no employee records.`),
+    ])),
+    h('section', {}, h('h2', {}, 'What stays'), list([
+      ...p.employers.map((e) => (e.status === 'verified' ? `${e.name} keeps its own records of you, including anything you asked or told it here. You can no longer see them in AwardWise.` : `Your claim with ${e.name} is withdrawn.`)),
+      p.leftOpen.disputes + p.leftOpen.corrections > 0 && `${plural(p.leftOpen.disputes + p.leftOpen.corrections, 'correction or dispute', 'corrections or disputes')} you left open. The employer can still answer, but you will not see the answer here.`,
+      ...named('leave').map((name) => `${name} carries on without you.`),
+      p.nameKept && 'Your name, on what you did for an organisation, so that its records still make sense.',
+      'A security log of sign-ins and account changes, without your name, email or network address.',
+      `Copies in our encrypted backups, which are normally deleted after ${plural(p.backupRetentionDays, 'day')}. They are only used to recover from a failure.`,
+    ])),
+    h('section', {}, h('h2', {}, 'Close it'), form));
 }
 
 // ------------------------------------------------------------ employment (Milestone 007)
@@ -388,6 +439,7 @@ const PUBLIC = {
 const PRIVATE = {
   notifications: () => notificationsView(),
   account: () => accountView(),
+  'close-account': () => closeAccountView(),
   employers: () => location.replace('/my/#/employers'),
   records: () => location.replace('/my/#/records'),
 };

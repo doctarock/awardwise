@@ -141,6 +141,30 @@ test('filesystem storage: content-addressed, idempotent, never overwrites differ
   }
 });
 
+test('filesystem storage deletes evidence only, one item or one person at a time', async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'aw-storage-'));
+  const [a, b, one, two] = ['a', 'b', '1', '2'].map((d) => `00000000-0000-4000-8000-00000000000${d}`);
+  try {
+    const storage = createFilesystemStorage(dir);
+    const buf = Buffer.from('SYNTHETIC');
+    const source = contentKey(sha256Hex(buf));
+    const keys = [source, `evidence/${a}/${one}`, `evidence/${a}/${two}`, `evidence/${b}/${one}`];
+    for (const k of keys) await storage.putObject(k, buf);
+    const present = async () => (await Promise.all(keys.map((k) => storage.headObject(k)))).map(Boolean);
+    for (const bad of [source, 'sha256/', 'evidence/', 'evidence', '', `evidence/${a}`, `evidence/${a}/../${b}/`, '../']) {
+      await assert.rejects(storage.deletePrefix(bad), /Refusing to delete/, bad);
+    }
+    assert.deepEqual(await present(), [true, true, true, true]);
+    await storage.deletePrefix(keys[1]);
+    assert.deepEqual(await present(), [true, false, true, true]);
+    await storage.deletePrefix(`evidence/${a}/`);
+    await storage.deletePrefix(`evidence/${a}/`);
+    assert.deepEqual(await present(), [true, false, false, true]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test('an as_stated amount must keep the source wording that states its basis', () => {
   const ok = structuredClone(VALID);
   ok.payComponents.push({ key: 'meal', kind: 'expense_allowance', name: 'Meal', rateBasis: 'as_stated', amount: '20.58', conditionsText: 'Payment: for each meal', clauseKey: '15' });

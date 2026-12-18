@@ -78,6 +78,6 @@ tested against the provider's current API.
 |---|---|---|---|
 | S3-compatible object storage | Preserved source documents, evidence files | Abstraction with a filesystem driver for dev; S3 driver needs either a small SigV4 implementation or `@aws-sdk/client-s3` (decide in an ADR) | 🔍 003 |
 | Email delivery | Invitations, verification, notifications | Provider-neutral interface built (ADR-0013): `file` driver for development, an SMTP client (STARTTLS / implicit TLS, AUTH PLAIN) tested against a local test server. **No provider chosen or tested yet**; the operator picks an SMTP submission service and reviews its data-handling terms | 🟡 interface ready |
-| Billing provider (e.g. Stripe) | Checkout, subscriptions, webhooks | AU GST handling, tax invoices, webhook signature verification | 🔍 014 |
+| Billing provider (e.g. Stripe) | Checkout, subscriptions, webhooks | AU GST handling, tax invoices, webhook signature verification | ⏸ 014 set aside |
 | AI provider(s) | Extraction assistance, plain-English explanations | Provider abstraction; structured outputs; data-handling terms for personal information (APP 8 cross-border disclosure) | 🔍 005 / 008 |
 | Error reporting / monitoring | Production operations | Must support PII scrubbing | 🔍 015 |

@@ -63,7 +63,7 @@ both employers and employees.
 * In-app notifications, plus email through any SMTP provider (SES, Postmark, SendGrid, Mailgun, Resend, Microsoft 365).
 * Email verification and password reset.
 
-> **Status:** early development. Milestones 001 to 012 are complete. Payroll integrations (013) are built except a first live provider, which waits for an account to verify its API against.
+> **Status:** early development. Milestones 001 to 012 are complete. Payroll integrations (013) are built except a first live provider, which waits for an account to verify its API against. Production readiness (015) has started: people can close their account, and backups can be made, restored and rehearsed.
 > Only one real award (MA000001) has been checked against hand-worked cases, and no model has been evaluated for classification suggestions.
 > Nothing AwardWise produces is legal advice. See [BUILD_STATUS.md](BUILD_STATUS.md).
 
@@ -94,7 +94,7 @@ Knowledgebase admin console: http://localhost:3000/admin/ (staff roles are grant
 * [Milestone plan](docs/architecture/milestones.md)
 * [External dependencies and verification status](docs/architecture/external-dependencies.md)
 * [Architectural decisions](docs/decisions/README.md)
-* [Local development](docs/operations/local-development.md) · [Database operations](docs/operations/database.md)
+* [Local development](docs/operations/local-development.md) · [Database operations](docs/operations/database.md) · [Backups and restores](docs/operations/backups.md)
 * API: [OpenAPI document](docs/api/openapi.json) (also served at `/api/v1/openapi.json`)
 
 ## Licence

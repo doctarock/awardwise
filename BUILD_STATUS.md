@@ -1,6 +1,6 @@
 # AwardWise build status
 
-_Last updated: 2026-12-11 (Milestone 013: payroll data, ADR-0028; first live provider pending)_
+_Last updated: 2026-12-18 (Milestone 015: closing an account, ADR-0029; backups, ADR-0030; automatic tests; Milestone 014 set aside)_
 
 ## Milestones
 
@@ -605,17 +605,62 @@ Decisions in [ADR-0028](docs/decisions/0028-payroll-data.md). Migration `0019_pa
 * **a first live provider**: needs a choice (Employment Hero, Xero, MYOB, Deputy) and an account or sandbox to verify its current API; its credentials need encryption at rest;
 * public holidays from payroll data; break minutes without times; leave modelling; payroll data retention and deletion (015).
 
-## Current milestone
-**Milestone 013** (payroll data, ADR-0028) is built except a first live provider: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+### ⏸ Milestone 014 — Billing (set aside)
+Set aside for now by the product owner on 2026-12-16. Everything but a payment provider was built and tested; it is kept on the local branch `billing` and is not part of this branch. Resuming means rebasing and renumbering its migration and ADR.
 
-## Test results (2026-12-11, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
+### 🟡 Milestone 015 — Production readiness (closing an account)
+Decisions in [ADR-0029](docs/decisions/0029-account-closure.md). Migration `0020_account_closure`.
+
+**What was built:**
+* **Closing an account:** `GET` and `POST /identity/closure` (OpenAPI v0.18.0, 178 paths) and a page at `/account/#/close-account` that says what is erased, what stays and what stands in the way, then asks for the password.
+* **Erased:** sign-in details, sessions, notifications, email log, qualifications, evidence and its files (worker job `personal.delete_files`), and network addresses in the sign-in history.
+* **Kept:** the employer's records, open corrections and disputes, and the names of people who acted for an organisation. Employers are told that the link ended.
+* **Refused:** for the only owner of an organisation with other members or employee records, and for staff.
+* **Storage** can now delete, but only evidence: one item or one person's folder. An upload that is refused no longer leaves a file behind.
+* **Your data** on the account page links to the records download.
+
+**Tests:** `tests/integration/account-closure.test.js` (13), `tests/security/account-closure.test.js` (6) and a storage unit test. One test searches every table for the person after closing, and first checks that the search finds them before.
+
+**Mutation checks**, each caught and reverted: no lock on owners; email log kept; closed accounts still notified; network addresses kept; files never deleted.
+
+**Browser check** (headless Chrome, test database, SYNTHETIC): the blocked page and its link to Users and roles; the preview, also dark and at phone width; the tick box; a wrong password; closing; the sign-in refused afterwards; the employer's view of the open dispute. A markup probe in the organisation name showed as text. No exceptions or console errors beyond the expected 401s and the `/favicon.ico` 404.
+
+**Defects found and fixed:** the new guard told someone writing to another person's records that "this account is closed" (found by an existing test; they were refused either way). In the staff console, the key fields of the source and feed forms had a pattern browsers reject, so it was never applied there (the API always checked).
+
+### 🟡 Milestone 015 — Production readiness (backups)
+Decisions in [ADR-0030](docs/decisions/0030-backups.md); how to run them in [Backups and restores](docs/operations/backups.md). Migration `0021_publishing_function_privileges`.
+
+**What was built:**
+* **`npm run backup`** with `create`, `list`, `status`, `verify`, `drill` and `restore`: the database and the stored files it refers to, as of one moment, encrypted, deleted after 30 days. A `backup` container does the same for the Docker stack.
+* **Restore** only into an empty database and folder. The copy must match the original in every table's rows and every policy, trigger, constraint, function, owner and privilege. Then everyone is signed out and accounts closed since are closed again.
+* **The page for closing an account** says how long backups keep a copy (OpenAPI v0.19.0).
+
+**Found and fixed: the documented production setup could not install AwardWise.** With a schema owner that is not a superuser, migrations stopped at 0004 or 0006; past that, any role could have run the two publishing functions and the worker could not. The migration runner and `0021` fix this, the provisioning steps are corrected, and a test installs AwardWise that way. Development was not affected.
+
+**Tests:** `tests/integration/backup.test.js` (13, with the real `pg_dump` and `pg_restore`) and `tests/unit/backup.test.js` (6).
+
+**Mutation checks**, each caught and reverted: functions not handed back; sessions kept; closed accounts left open; missing files not reported; files not bound to their name; newest backup deleted; no handover in the migration runner; `0021` emptied.
+
+**First drill (2026-12-17, development data):** 4,354 rows, 2,002 rules and 33 files in 2.3 seconds, then again onto an empty server with a limited owner, where the API started on the copy. One 44-byte SYNTHETIC document was reported missing: it was uploaded through the container and is in the Docker volume, as the local development guide describes.
+
+**Not built (015, the remainder):** copying backups off the machine and scheduling them (deployment); retention limits (audit events, finished jobs, payroll rows, sessions) and deleting an organisation; encryption at rest for sensitive fields; monitoring and error reporting; load tests; security and privacy reviews; time-limited support access.
+
+### 🟡 Milestone 015 — Production readiness (automatic tests)
+`.github/workflows/ci.yml` runs every suite on each push to `main` and each pull request, and separately builds the containers, starts the stack and rehearses a restore ([what it covers](docs/operations/local-development.md#automatic-tests)). No secrets, no live services.
+
+**Checked before publishing (2026-12-18):** the same steps were run from a clean checkout on Linux in Docker: 253 unit, 281 integration and 170 security tests passed on Node 22.24. A broken migration and a crashing worker each failed the container steps, as they should. It has not yet run on GitHub: that starts when it is published.
+
+## Current milestone
+**Milestone 015** (production readiness) has started: people can close their account (ADR-0029), and backups can be made, restored and rehearsed (ADR-0030). **Milestone 014** (billing) is set aside. **Milestone 013** (payroll data, ADR-0028) is built except a first live provider: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+
+## Test results (2026-12-17, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
 
 | Suite | Command | Tests | Result |
 |---|---|---|---|
-| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements) | `npm run test:unit` | 246 | ✅ 246 pass |
-| Integration (real DB and HTTP; local fixture server, no live network; employer and employee portal acceptance; payroll) | `npm run test:integration` | 255 | ✅ 255 pass |
-| Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records, employee access, sharing and disputes; payroll guards) | `npm run test:security` | 164 | ✅ 164 pass |
-| Syntax | `npm run check` | 204 files | ✅ |
+| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements) | `npm run test:unit` | 253 | ✅ 253 pass |
+| Integration (real DB and HTTP; local fixture server, no live network; employer and employee portal acceptance; payroll; account closure; backups and restores) | `npm run test:integration` | 281 | ✅ 281 pass |
+| Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records, employee access, sharing and disputes; payroll guards; account closure) | `npm run test:security` | 170 | ✅ 170 pass |
+| Syntax | `npm run check` | 217 files | ✅ |
 
 **Milestone 007 verification:**
 * **Mutation checks**, each caught and then reverted:
@@ -745,6 +790,7 @@ Decisions in [ADR-0028](docs/decisions/0028-payroll-data.md). Migration `0019_pa
 * `kb.progression_paths` (Milestone 010) and structured classification criteria (Milestone 008).
 * Deferred from 002: MFA, workplace-scoped memberships.
 * Deferred from 007 (ADR-0014): effective-dated employment terms (008), claiming by organisation code, encrypted personal profile fields (015).
+* 015, the remainder: listed under Milestone 015 above.
 * Email: verify delivery to a real mailbox. The provider is a deployment setting: any SMTP provider (presets in `.env.example`, ADR-0025).
 
 ## Known limitations
@@ -762,8 +808,9 @@ Decisions in [ADR-0028](docs/decisions/0028-payroll-data.md). Migration `0019_pa
 * SMTP is not transactional: a crash between acceptance and recording can send one duplicate email.
 * Staff cannot see each other's names (identity RLS), so policies show "you" or a short user id.
 * The employer portal's organisation switcher is a single list; with many organisations it is long. The account header now shows one "Employer portal" link instead of every organisation.
-* Personal evidence is never deleted by the application (only archived); deletion belongs to Milestone 015.
-* All limitations listed for 001–002 still apply (enumeration via registration, in-memory global rate limit, no CI, etc.).
+* Archived evidence is kept until the account is closed (ADR-0029); a single item cannot be deleted.
+* All limitations listed for 001–002 still apply (enumeration via registration, in-memory global rate limit, etc.).
+* Every backup is complete on its own, so time and space grow with the stored files. AwardWise does not copy backups off the machine.
 
 ## Next recommended task
 1. **Product owner actions:**
@@ -779,4 +826,4 @@ Decisions in [ADR-0028](docs/decisions/0028-payroll-data.md). Migration `0019_pa
 7. **Try the employee portal** at `/my/`. An employee sees a pay check only after the employer shares it from the assessment page (final; a reassessment stays shared).
 8. **Try payroll import** at `/portal/` → Payroll: connect a CSV source, import a pay run export, map its pay codes, then assess the pay run.
 9. **Product owner decision for 013:** which payroll provider to connect first (Employment Hero, Xero, MYOB or Deputy), and an account or sandbox to verify its current API against. Until then only CSV import is offered.
-10. **Next in order:** Milestone 014 (billing), or finish 013's provider first once an account is available.
+10. **Next in order:** the rest of Milestone 015, starting with monitoring and error reporting; or 013's provider once an account is available.

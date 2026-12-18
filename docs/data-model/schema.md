@@ -89,6 +89,10 @@ erDiagram
 | `identity.auth_attempts` | `key_hash`, `window_start`, `count` | Shared, Postgres-backed rate limiting for login/reset/MFA |
 | `identity.email_tokens` | `id`, `user_id`, `purpose` (verify/reset), `token_hash`, `expires_at`, `used_at` | |
 
+> **Built in Milestone 015 (ADR-0029), `0020_account_closure.sql`:** `identity.users.status` gains `closed` with `closed_at`; the row stays, without the person's address and usually without their name. `identity.close_account()` erases the person's rows in `identity`, `notify` and `personal`. `personal.evidence_shares.evidence_item_id` becomes null when its item is erased. Nothing can be added to `personal` for an account that is not active.
+
+> **Stored files:** a table that refers to a stored file has the columns `storage_key` and `sha256`. Backups find files by those names (ADR-0030).
+
 ### Personal data (`personal`, owned by the person)
 
 | Table | Notes |

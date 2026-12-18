@@ -108,6 +108,15 @@ export const RENDERERS = {
     const l = await linkContext(c, event.payload.linkId);
     if (!l) return [];
     const withdrawn = event.payload.status === 'withdrawn';
+    if (event.payload.accountClosed) {
+      return [{
+        kind: 'workforce.link_left',
+        recipients: await memberRecipients(c, l.organisation_id, 'employees.manage', l.user_id),
+        title: `Someone linked to ${l.organisation_name} closed their AwardWise account`,
+        body: 'Their link with you has ended, and anything they shared is no longer available to you. Your records of them are unchanged. Any correction or dispute they left open is still yours to answer, but they will not see the answer in AwardWise.',
+        link: employerPage(l.organisation_id),
+      }];
+    }
     return [{
       kind: 'workforce.link_left',
       recipients: await memberRecipients(c, l.organisation_id, 'employees.manage', l.user_id),

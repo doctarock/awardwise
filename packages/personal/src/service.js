@@ -20,6 +20,9 @@ export const EVIDENCE_TYPES = Object.freeze({
   'text/plain': { inline: true, magic: (b) => !b.includes(0) },
 });
 
+/** The folder that holds one person's evidence files and nothing else. */
+export const evidencePrefix = (userId) => `evidence/${userId}/`;
+
 export function checkEvidenceBytes(mediaType, buffer) {
   const spec = EVIDENCE_TYPES[mediaType];
   if (!spec) return `Evidence must be one of: ${Object.keys(EVIDENCE_TYPES).join(', ')}.`;
@@ -142,9 +145,8 @@ export async function getMyEvidence(client, id) {
 }
 
 /**
- * Store the bytes, then record the item. Storage writes are idempotent per
- * key, and the key is new, so a failed transaction leaves at most an orphaned
- * object that nothing refers to.
+ * Store the bytes, then record the item. The key is new, so if the item is
+ * refused the object belongs to nothing and is removed again.
  */
 export async function createEvidence(client, storage, userId, { description, qualificationId, filename, mediaType, buffer }) {
   const problem = checkEvidenceBytes(mediaType, buffer);
@@ -154,14 +156,19 @@ export async function createEvidence(client, storage, userId, { description, qua
     if (!q) throw new ValidationError('The request is invalid.', [{ field: 'qualificationId', message: 'is not one of your qualifications' }]);
   }
   const id = randomUUID();
-  const storageKey = `evidence/${userId}/${id}`;
+  const storageKey = `${evidencePrefix(userId)}${id}`;
   await storage.putObject(storageKey, buffer, { contentType: mediaType });
-  const { rows } = await client.query(
-    `INSERT INTO personal.evidence_items (id, user_id, qualification_id, description, filename, media_type, byte_size, sha256, storage_key)
-     VALUES ($1, app.current_user_id(), $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-    [id, qualificationId ?? null, description, filename ?? null, mediaType, buffer.length, sha256Hex(buffer), storageKey],
-  );
-  return rows[0];
+  try {
+    const { rows } = await client.query(
+      `INSERT INTO personal.evidence_items (id, user_id, qualification_id, description, filename, media_type, byte_size, sha256, storage_key)
+       VALUES ($1, app.current_user_id(), $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+      [id, qualificationId ?? null, description, filename ?? null, mediaType, buffer.length, sha256Hex(buffer), storageKey],
+    );
+    return rows[0];
+  } catch (err) {
+    await storage.deletePrefix(storageKey).catch(() => {}); // the original error matters more
+    throw err;
+  }
 }
 
 /** Archive an item: it disappears from employers at once, and its shares are withdrawn. */

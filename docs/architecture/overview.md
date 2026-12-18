@@ -80,8 +80,9 @@ tables; they call each other's public functions or react to outbox events.
 | 10 | Employee progression | `progression` | Progression structures as rule data, eligibility, determinable dates, evidence reviews (ADR-0021) | 010 ✅ |
 | 11 | Payroll integrations | `payroll` (ADR-0028) | Canonical payroll model, CSV import with mapping, raw payloads, pay code mapping, capability discovery; read-only provider connectors once verified | 013 🟡 |
 | 12 | Notifications | `notify` | In-app notification board and email from outbox events; email links ✅ (ADR-0013) | 007 |
-| 13 | Subscription billing | `billing` | Plans, versions, entitlements, billing-provider abstraction, webhooks | 014 |
+| 13 | Subscription billing | `billing` | Plans, versions, entitlements, billing-provider abstraction, webhooks | 014 ⏸ set aside |
 | 14 | Administration & audit | `admin`, `audit` | Audit events, row history, access history ✅; admin console (003+) | 002 / 003+ |
+| — | Backups | `backup` (run by an operator or scheduler) | Encrypted backups of the database and stored files, restore, restore drill (ADR-0030) | 015 ✅ |
 | — | AI assistance | `ai` | Provider abstraction, schema-validated outputs, provenance labelling | 005 / 008 |
 
 ## Repository structure

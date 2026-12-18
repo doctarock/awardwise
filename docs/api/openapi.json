@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AwardWise API",
-    "version": "0.17.0",
+    "version": "0.19.0",
     "summary": "Australian employment awards and workplace compliance platform.",
     "description": "Versioned REST API. All successful responses use the envelope `{ \"data\": ..., \"meta\"?: ... }`; errors use `{ \"error\": { \"code\", \"message\", \"details\"?, \"requestId\" } }`. Every response carries an `x-request-id` header.\n\nAuthentication: a session cookie (`aw_session`, HttpOnly, SameSite=Lax) issued by register/login. Unsafe methods on authenticated routes require the `x-csrf-token` header (value returned by register, login and `GET /api/v1/identity/me`). Requests carrying an `Origin` header must be same-origin.\n\nTenant-scoped resources live under `/api/v1/organisations/{orgId}`. Callers who are not active members receive 404, not 403. Each operation lists the permission it needs in `x-awardwise-permission`.\n\nDates are `YYYY-MM-DD` strings. Lists that can grow without bound use cursor pagination (`limit`, `cursor`, `meta.page.nextCursor`).\n\nKnowledgebase: published legal information (`/api/v1/instruments…`) is readable by any signed-in user. Staff-only administration lives under `/api/v1/admin` (callers without a platform role receive 404). Money and percentages are decimal strings. The `x-awardwise-platform-permission` extension names the staff permission an admin operation needs."
   },
@@ -13514,6 +13514,227 @@
           }
         }
       }
+    },
+    "/api/v1/identity/closure": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "operationId": "previewAccountClosure",
+        "summary": "What closing your account would do, and what stands in the way",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "description": "ADR-0029. Each organisation you belong to is left, closed (you are its only member and it has no employee records) or needs another owner first. nameKept: your name stays on what you did for an organisation. backupRetentionDays: how long encrypted backups normally keep a copy (ADR-0030).",
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "canClose",
+                        "staffRole",
+                        "organisations",
+                        "employers",
+                        "erased",
+                        "leftOpen",
+                        "nameKept",
+                        "backupRetentionDays"
+                      ],
+                      "properties": {
+                        "canClose": {
+                          "type": "boolean"
+                        },
+                        "staffRole": {
+                          "type": "boolean"
+                        },
+                        "organisations": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "id",
+                              "name",
+                              "outcome"
+                            ],
+                            "properties": {
+                              "id": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "name": {
+                                "type": "string"
+                              },
+                              "outcome": {
+                                "type": "string",
+                                "enum": [
+                                  "leave",
+                                  "close",
+                                  "needs_owner"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "employers": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "name",
+                              "status"
+                            ],
+                            "properties": {
+                              "name": {
+                                "type": "string"
+                              },
+                              "status": {
+                                "type": "string",
+                                "enum": [
+                                  "claimed",
+                                  "verified"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "erased": {
+                          "type": "object",
+                          "required": [
+                            "qualifications",
+                            "evidence"
+                          ],
+                          "properties": {
+                            "qualifications": {
+                              "type": "integer"
+                            },
+                            "evidence": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "leftOpen": {
+                          "type": "object",
+                          "required": [
+                            "corrections",
+                            "disputes"
+                          ],
+                          "properties": {
+                            "corrections": {
+                              "type": "integer"
+                            },
+                            "disputes": {
+                              "type": "integer"
+                            }
+                          }
+                        },
+                        "nameKept": {
+                          "type": "boolean"
+                        },
+                        "backupRetentionDays": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "operationId": "closeAccount",
+        "summary": "Close your account (final)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "description": "ADR-0029. Needs your password. Ends your employment links, erases your sign-in details, notifications, qualifications and evidence, and signs you out everywhere. Evidence files are deleted by the worker straight afterwards. Employers keep their own records. 409 while you are the only owner of an organisation that has other members or employee records, or hold a staff role.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "password"
+                ],
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "closed"
+                      ],
+                      "properties": {
+                        "closed": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -13840,7 +14061,11 @@
             "format": "uuid"
           },
           "email": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "null once the person closed their account."
           },
           "displayName": {
             "type": "string"
@@ -13862,6 +14087,9 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "accountClosed": {
+            "type": "boolean"
           }
         }
       },
@@ -16503,9 +16731,16 @@
                 "type": "string"
               },
               "email": {
-                "type": "string"
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "null once the person closed their account."
               },
               "emailVerified": {
+                "type": "boolean"
+              },
+              "accountClosed": {
                 "type": "boolean"
               }
             }

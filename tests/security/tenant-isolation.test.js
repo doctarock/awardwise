@@ -35,6 +35,9 @@ const RLS_EXEMPT = {
 const SECURITY_DEFINER_ALLOWLIST = [
   'app.current_organisation_id',
   'audit.capture_row_change',
+  'identity.account_closure_organisations',
+  'identity.account_name_is_kept',
+  'identity.close_account',
   'identity.current_password_hash',
   'identity.find_user_id_by_email',
   'identity.get_login_candidate',

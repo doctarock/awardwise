@@ -25,7 +25,8 @@
     "#compliance/*": "./packages/compliance/src/*",
     "#progression/*": "./packages/progression/src/*",
     "#employee/*": "./packages/employee/src/*",
-    "#payroll/*": "./packages/payroll/src/*"
+    "#payroll/*": "./packages/payroll/src/*",
+    "#backup/*": "./packages/backup/src/*"
   },
   "scripts": {
     "start:api": "node --env-file-if-exists=.env apps/api/src/server.js",
@@ -41,6 +42,7 @@
     "test:integration": "node --env-file-if-exists=.env --test --test-concurrency=1 \"tests/integration/**/*.test.js\"",
     "check": "node scripts/check-syntax.js",
     "test:security": "node --env-file-if-exists=.env --test --test-concurrency=1 \"tests/security/**/*.test.js\"",
+    "backup": "node --env-file-if-exists=.env scripts/backup.js",
     "platform-admin": "node --env-file-if-exists=.env scripts/platform-admin.js",
     "verify:real-awards": "node --env-file-if-exists=.env scripts/verify-real-awards.js"
   },

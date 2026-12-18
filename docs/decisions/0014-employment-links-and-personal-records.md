@@ -21,7 +21,7 @@ An employee's AwardWise account is global and belongs to them (ADR-0003, Milesto
 **Personal records** (`personal` schema) belong to the person:
 * `personal.qualifications` (what the person states; not verified by AwardWise) and `personal.evidence_items` (PDF, PNG, JPEG or plain text, checked against their content, at most `EVIDENCE_MAX_BYTES`, stored under a per-item key `evidence/<user>/<item>`, never content-addressed so files cannot be correlated across people).
 * An employer sees an item only through `personal.evidence_shares`, while the share is not withdrawn, **the link is verified** and the item is not archived. All three are checked by RLS. Leaving an employer, or archiving an item, withdraws shares. Opening shared evidence is audited.
-* Personal records are never deleted by the application; deletion belongs to the data-deletion workflows of Milestone 015.
+* Personal records are never deleted by the application; deletion belongs to the data-deletion workflows of Milestone 015. (Since ADR-0029, they are erased when the person closes their account.)
 
 **Change requests** (`workforce.change_requests`): over their own verified link, the person asks for a correction to a named field (given, family or preferred name, contact email) or "something else", with a reason. The database snapshots the current value. Another member accepts (a field change is applied to the record; row history keeps the old value) or declines with a reason. The requester can withdraw an open request.
 

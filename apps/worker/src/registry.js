@@ -13,6 +13,7 @@ import { createIngestModule } from '#ingest/module.js';
 import { createNotifyModule } from '#notify/module.js';
 import { createInvestigationsModule } from '#investigations/module.js';
 import { createComplianceModule } from '#compliance/module.js';
+import { createPersonalModule } from '#personal/module.js';
 
 /** Platform-level handlers. `platform.noop` exists for smoke tests and operational checks. */
 const platformModule = {
@@ -29,6 +30,7 @@ const platformModule = {
 export function defaultModules(deps = {}) {
   const modules = [platformModule];
   if (deps.config && deps.storage) modules.push(createIngestModule(deps));
+  if (deps.storage) modules.push(createPersonalModule(deps));
   if (deps.config) modules.push(createNotifyModule(deps));
   if (deps.config) modules.push(createInvestigationsModule(deps));
   if (deps.config) modules.push(createComplianceModule(deps));

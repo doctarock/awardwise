@@ -30,7 +30,7 @@ export async function membersView() {
   show(
     pageHead('Users & roles'),
     section(null, table([
-      { label: 'Person', render: (m) => [m.displayName, h('div', { class: 'muted' }, m.email)] },
+      { label: 'Person', render: (m) => [m.displayName, h('div', { class: 'muted' }, m.accountClosed ? 'account closed' : m.email)] },
       { label: 'Role', render: (m) => ROLE_LABELS[m.role] ?? m.role },
       { label: 'Status', render: (m) => badge(m.status) },
       { label: '', render: (m) => (!canManage || m.userId === state.me.id ? (m.userId === state.me.id ? h('span', { class: 'muted' }, 'you') : null) : [

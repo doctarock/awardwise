@@ -55,7 +55,7 @@ export function toLinkDto(row) {
     closedBy: row.closed_by,
     closeNote: row.close_note,
     ...(row.user_id ? { userId: row.user_id } : {}),
-    ...(row.claimant_name !== undefined ? { claimant: { displayName: row.claimant_name, email: row.claimant_email, emailVerified: Boolean(row.claimant_verified) } } : {}),
+    ...(row.claimant_name !== undefined ? { claimant: { displayName: row.claimant_name, email: row.claimant_closed ? null : row.claimant_email, accountClosed: Boolean(row.claimant_closed), emailVerified: Boolean(row.claimant_verified) } } : {}),
     ...(row.employee_given_name !== undefined ? { employee: { givenName: row.employee_given_name, familyName: row.employee_family_name, employeeNumber: row.employee_number } } : {}),
   };
 }
@@ -134,7 +134,7 @@ export async function revokeInvitation(client, organisationId, invitationId) {
 // ------------------------------------------------------------------ employer: links
 
 const EMPLOYER_LINK_SELECT = `
-  SELECT l.*, u.display_name AS claimant_name, u.email AS claimant_email, u.email_verified_at AS claimant_verified,
+  SELECT l.*, u.display_name AS claimant_name, u.email AS claimant_email, u.email_verified_at AS claimant_verified, u.status = 'closed' AS claimant_closed,
          e.given_name AS employee_given_name, e.family_name AS employee_family_name, e.employee_number
     FROM workforce.employment_links l
     JOIN identity.users u ON u.id = l.user_id
@@ -224,8 +224,8 @@ export async function getMyLink(client, linkId) {
   return link;
 }
 
-/** Withdraw a claim, or end a verified link. */
-export async function leaveLink(client, linkId) {
+/** Withdraw a claim, or end a verified link. `accountClosed`: because the person is closing their account. */
+export async function leaveLink(client, linkId, { accountClosed = false } = {}) {
   const link = await getMyLink(client, linkId);
   const target = link.status === 'claimed' ? 'withdrawn' : 'ended';
   await client.query('UPDATE workforce.employment_links SET status = $2 WHERE id = $1 AND user_id = app.current_user_id()', [linkId, target]);
@@ -236,7 +236,7 @@ export async function leaveLink(client, linkId) {
   );
   await recordEvent(client, {
     aggregateType: 'employment_link', aggregateId: linkId, organisationId: link.organisation_id,
-    eventType: 'workforce.link_left', payload: { linkId, status: target },
+    eventType: 'workforce.link_left', payload: { linkId, status: target, ...(accountClosed ? { accountClosed: true } : {}) },
   });
   return getMyLink(client, linkId);
 }

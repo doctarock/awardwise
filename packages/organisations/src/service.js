@@ -59,6 +59,7 @@ export function toMemberDto(row) {
     userId: row.user_id,
     email: row.email,
     displayName: row.display_name,
+    accountClosed: row.account_closed,
     role: row.role_key,
     status: row.status,
     createdAt: row.created_at,
@@ -76,7 +77,7 @@ export async function getMembership(client, organisationId, userId) {
 }
 
 const MEMBER_SELECT = `
-  SELECT m.id, m.user_id, m.role_key, m.status, m.created_at, m.updated_at, u.email, u.display_name
+  SELECT m.id, m.user_id, m.role_key, m.status, m.created_at, m.updated_at, CASE WHEN u.status = 'closed' THEN NULL ELSE u.email END AS email, u.display_name, u.status = 'closed' AS account_closed
     FROM tenancy.memberships m
     JOIN identity.users u ON u.id = m.user_id`;
 
@@ -132,6 +133,7 @@ export async function addMember(client, organisationId, { email, role }, actor) 
 export async function updateMember(client, organisationId, membershipId, { role, status }, actor) {
   const target = await getMember(client, organisationId, membershipId);
   if (!target) throw new NotFoundError();
+  if (target.account_closed) throw new ConflictError('This person has closed their AwardWise account.');
   const touchesOwner = target.role_key === 'owner' || role === 'owner';
   if (touchesOwner && actor.role_key !== 'owner') {
     throw new ForbiddenError('Only an owner can change an owner\'s membership or grant the owner role.');

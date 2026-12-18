@@ -25,13 +25,24 @@ Use `npm run dev:api` / `npm run dev:worker` to restart on file changes (`node -
 npm run test:unit             # no database needed
 npm run test:integration      # needs Postgres; uses (and wipes) awardwise_test
 npm run test:security         # tenant-isolation and route-catalogue suites (needs Postgres)
-npm test                      # all three
+npm test                      # all three (backup tests use pg_dump from the PATH or the Postgres container)
 npm run check                 # syntax-check every .js file
 ```
 
 Integration tests fail rather than skip when the database settings are
 missing. The helper refuses to touch a database whose name doesn't end in
 `_test`.
+
+## Automatic tests
+
+GitHub Actions runs `.github/workflows/ci.yml` on every push to `main` and every pull request:
+
+* **Tests:** known vulnerabilities in dependencies, syntax, then the unit, integration and security suites against PostgreSQL 16.
+* **Containers:** builds the images, migrates an empty database, starts the API and worker, then makes a backup and rehearses restoring it.
+
+It uses no secrets and calls no live services. The real-award checks (`npm run verify:real-awards`) are not part of it, because they need real data in the database. A newly reported vulnerability in a dependency fails the run even when the change did not cause it.
+
+Actions are pinned to a commit. To update one, take the commit of its new release and change the version in the comment beside it.
 
 ## Staff (platform administrator) roles
 
