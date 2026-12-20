@@ -25,6 +25,8 @@ export const CONFIG_SCHEMA = {
   PUBLIC_BASE_URL: { type: 'url', protocols: ['http:', 'https:'], default: 'http://localhost:3000' },
   LOG_LEVEL: { type: 'enum', values: LOG_LEVELS, default: 'info' },
   TRUST_PROXY: { type: 'bool', default: false },
+  // How many proxies (load balancer, CDN) are in front; the client address is read from the part of X-Forwarded-For they wrote.
+  TRUST_PROXY_HOPS: { type: 'int', min: 1, max: 10, default: 1 },
 
   DATABASE_URL: { type: 'url', protocols: ['postgres:', 'postgresql:'], required: true, secret: true },
   DATABASE_SSL: { type: 'enum', values: ['disable', 'require', 'verify-full'], default: 'disable' },

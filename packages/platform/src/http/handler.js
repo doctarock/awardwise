@@ -19,7 +19,7 @@ import { serveStatic } from './static.js';
  * @param {{
  *   router: ReturnType<import('./router.js').createRouter>,
  *   logger: ReturnType<import('../logger.js').createLogger>,
- *   config: { NODE_ENV: string, TRUST_PROXY: boolean, HTTP_BODY_LIMIT_BYTES: number },
+ *   config: { NODE_ENV: string, TRUST_PROXY: boolean, TRUST_PROXY_HOPS?: number, HTTP_BODY_LIMIT_BYTES: number },
  *   rateLimiter?: ReturnType<import('./rate-limit.js').createRateLimiter>,
  *   staticRoots?: { prefix: string, dir: string }[],
  *   services?: object,
@@ -57,6 +57,7 @@ export function createHttpHandler({ router, logger, config, rateLimiter, staticR
     const started = process.hrtime.bigint();
     const requestId = resolveRequestId(req.headers['x-request-id']);
     const log = logger.child({ requestId });
+    const ip = clientIp(req, config.TRUST_PROXY, config.TRUST_PROXY_HOPS ?? 1);
     res.setHeader('x-request-id', requestId);
     applySecurityHeaders(res, headers);
 
@@ -78,7 +79,7 @@ export function createHttpHandler({ router, logger, config, rateLimiter, staticR
     let location = `${req.method} (no route)`;
     try {
       if (rateLimiter && !url.pathname.startsWith('/health/')) {
-        const r = rateLimiter.hit(clientIp(req, config.TRUST_PROXY));
+        const r = rateLimiter.hit(ip);
         res.setHeader('ratelimit-limit', String(r.limit));
         res.setHeader('ratelimit-remaining', String(r.remaining));
         if (!r.allowed) throw new RateLimitedError(r.retryAfterSeconds);
@@ -94,7 +95,7 @@ export function createHttpHandler({ router, logger, config, rateLimiter, staticR
           params: match.params,
           query: url.searchParams,
           requestId,
-          ip: clientIp(req, config.TRUST_PROXY),
+          ip,
           log,
           config,
           services,

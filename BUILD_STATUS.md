@@ -643,7 +643,7 @@ Decisions in [ADR-0030](docs/decisions/0030-backups.md); how to run them in [Bac
 
 **First drill (2026-12-17, development data):** 4,354 rows, 2,002 rules and 33 files in 2.3 seconds, then again onto an empty server with a limited owner, where the API started on the copy. One 44-byte SYNTHETIC document was reported missing: it was uploaded through the container and is in the Docker volume, as the local development guide describes.
 
-**Not built (015, the remainder):** copying backups off the machine and scheduling them (deployment); retention limits (audit events, finished jobs, payroll rows, sessions) and deleting an organisation; encryption at rest for sensitive fields; load tests; security and privacy reviews; time-limited support access.
+**Not built (015, the remainder):** copying backups off the machine and scheduling them (deployment); retention limits (audit events, finished jobs, payroll rows, sessions) and deleting an organisation; encryption at rest for sensitive fields; load tests; time-limited support access; a second sign-in factor (found in the review).
 
 ### 🟡 Milestone 015 — Production readiness (automatic tests)
 `.github/workflows/ci.yml` runs every suite on each push to `main` and each pull request, and separately builds the containers, starts the stack and rehearses a restore ([what it covers](docs/operations/local-development.md#automatic-tests)). No secrets, no live services.
@@ -666,17 +666,30 @@ Decisions in [ADR-0031](docs/decisions/0031-monitoring.md); how to use it in [Mo
 
 **Not built:** an uptime monitor and who it alerts (deployment); a hosted error service; metrics for Prometheus.
 
-## Current milestone
-**Milestone 015** (production readiness) has started: people can close their account (ADR-0029), backups can be made, restored and rehearsed (ADR-0030), CI runs on GitHub Actions, and failures are recorded and watched (ADR-0031). **Milestone 014** (billing) is set aside. **Milestone 013** (payroll data, ADR-0028) is built except a first live provider: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+### 🟡 Milestone 015 — Production readiness (security and privacy review)
+The findings, what was reviewed and where personal information is held and goes: [review-2026-12](docs/security/review-2026-12.md). An internal code review, not an independent penetration test; that still needs an outside tester against a deployed copy.
 
-## Test results (2026-12-18, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
+**Fixed:**
+* **Client address behind a proxy (medium):** with `TRUST_PROXY=true` the address was the first `X-Forwarded-For` entry, which the client writes, so inventing one per request got round the per-address limits on sign-in, registration and reset and put false addresses in the audit log. It is now read from the entries the proxies wrote (`TRUST_PROXY_HOPS`, default 1). A forwarded value that is not an address no longer makes sign-in fail with a 500.
+* **Static files:** dotfiles are refused after percent-decoding too (no public folder has one).
+* **Isolation suite:** fails if the database gains a schema the suite does not check.
+* **Data-model document:** no longer describes unbuilt tables (profiles with date of birth, MFA, record-access log) or address prefixes as if they existed.
+
+**Tests:** `tests/security/client-address.test.js` (2) and 2 in `tests/unit/http-utils.test.js`; each failed on the code before the fix (request 21 was accepted, and registration answered 500). The schema check failed when `payroll` was taken out of its list.
+
+**Open, in order of importance:** no second sign-in factor (high before launch, recommended next); nothing personal expires (the retention item); payroll uploads kept in full, unencrypted at the application level; full IP addresses kept; registration reveals that an address has an account (decision needed); no breached-password screening; throttle keys are unsalted hashes. Before launch: a privacy policy and collection notice naming the mail provider and hosting (product owner, with legal advice).
+
+## Current milestone
+**Milestone 015** (production readiness) has started: people can close their account (ADR-0029), backups can be made, restored and rehearsed (ADR-0030), CI runs on GitHub Actions, failures are recorded and watched (ADR-0031), and the code has had a security and privacy review. **Milestone 014** (billing) is set aside. **Milestone 013** (payroll data, ADR-0028) is built except a first live provider: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+
+## Test results (2026-12-20, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
 
 | Suite | Command | Tests | Result |
 |---|---|---|---|
-| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements; monitoring) | `npm run test:unit` | 262 | ✅ 262 pass |
+| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements; monitoring) | `npm run test:unit` | 264 | ✅ 264 pass |
 | Integration (real DB and HTTP; local fixture server, no live network; employer and employee portal acceptance; payroll; account closure; backups and restores; monitoring) | `npm run test:integration` | 287 | ✅ 287 pass |
-| Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records, employee access, sharing and disputes; payroll guards; account closure) | `npm run test:security` | 170 | ✅ 170 pass |
-| Syntax | `npm run check` | 221 files | ✅ |
+| Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records, employee access, sharing and disputes; payroll guards; account closure; client address behind a proxy) | `npm run test:security` | 173 | ✅ 173 pass |
+| Syntax | `npm run check` | 222 files | ✅ |
 
 **Milestone 007 verification:**
 * **Mutation checks**, each caught and then reverted:
@@ -842,4 +855,4 @@ Decisions in [ADR-0031](docs/decisions/0031-monitoring.md); how to use it in [Mo
 7. **Try the employee portal** at `/my/`. An employee sees a pay check only after the employer shares it from the assessment page (final; a reassessment stays shared).
 8. **Try payroll import** at `/portal/` → Payroll: connect a CSV source, import a pay run export, map its pay codes, then assess the pay run.
 9. **Product owner decision for 013:** which payroll provider to connect first (Employment Hero, Xero, MYOB or Deputy), and an account or sandbox to verify its current API against. Until then only CSV import is offered.
-10. **Next in order:** the rest of Milestone 015, next the security and privacy reviews; or 013's provider once an account is available.
+10. **Next in order:** a second sign-in factor (the review's main open finding), then retention limits; or 013's provider once an account is available.

@@ -86,6 +86,16 @@ describe('catalogue invariants', () => {
     }
   });
 
+  test('every schema is either checked here or a reviewed exemption', async () => {
+    // platform: jobs, outbox, migrations and monitoring; no tenant data, read only by staff routes.
+    const NOT_DOMAIN = ['platform', 'public'];
+    const { rows } = await owner.query(
+      "SELECT nspname FROM pg_namespace WHERE nspname NOT LIKE 'pg\\_%' AND nspname <> 'information_schema' ORDER BY 1",
+    );
+    const unlisted = rows.map((r) => r.nspname).filter((n) => !DOMAIN_SCHEMAS.includes(n) && !NOT_DOMAIN.includes(n));
+    assert.deepEqual(unlisted, [], `schemas not covered by these checks: ${unlisted.join(', ')}`);
+  });
+
   test('every table in the domain schemas has RLS enabled, except the reviewed exemptions', async () => {
     const { rows } = await owner.query(
       `SELECT n.nspname || '.' || c.relname AS name, c.relrowsecurity AS rls

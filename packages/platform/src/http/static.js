@@ -44,6 +44,8 @@ export async function serveStatic(req, res, root, pathname) {
   if (pathname.split('/').some((seg) => seg.startsWith('.'))) return false;
   let file = resolveStaticPath(root, pathname);
   if (!file) return false;
+  // Check again after decoding, so /%2eenv cannot reach a dotfile.
+  if (path.relative(path.resolve(root), file).split(path.sep).some((seg) => seg.startsWith('.'))) return false;
   let info;
   try {
     info = await stat(file);

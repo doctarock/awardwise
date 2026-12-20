@@ -1,12 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { isJsonContentType, readJson } from '#platform/http/body.js';
 import { decodeCursor, encodeCursor, pageResult, parsePagination } from '#platform/http/pagination.js';
 import { createRateLimiter } from '#platform/http/rate-limit.js';
 import { clientIp, resolveRequestId, securityHeaders } from '#platform/http/security.js';
-import { resolveStaticPath } from '#platform/http/static.js';
+import { resolveStaticPath, serveStatic } from '#platform/http/static.js';
 
 function fakeReq(body, headers = {}) {
   const req = Readable.from(body === undefined ? [] : [Buffer.from(body)]);
@@ -75,9 +78,23 @@ test('request ids: accept well-formed inbound ids, otherwise generate', () => {
 });
 
 test('client IP honours X-Forwarded-For only when trusted', () => {
-  const req = { headers: { 'x-forwarded-for': '203.0.113.9, 10.0.0.1' }, socket: { remoteAddress: '10.0.0.1' } };
+  const req = { headers: { 'x-forwarded-for': '203.0.113.9' }, socket: { remoteAddress: '10.0.0.1' } };
   assert.equal(clientIp(req, false), '10.0.0.1');
   assert.equal(clientIp(req, true), '203.0.113.9');
+});
+
+test('client IP uses only the X-Forwarded-For entries the trusted proxies wrote', () => {
+  const at = (xff, hops) => clientIp({ headers: { 'x-forwarded-for': xff }, socket: { remoteAddress: '10.0.0.1' } }, true, hops);
+  // The client sent "198.51.100.7"; the one proxy appended the real address.
+  assert.equal(at('198.51.100.7, 203.0.113.9', 1), '203.0.113.9');
+  // Two proxies: a CDN appended the client, the load balancer appended the CDN.
+  assert.equal(at('198.51.100.7, 203.0.113.9, 192.0.2.44', 2), '203.0.113.9');
+  assert.equal(at(['198.51.100.7, 203.0.113.9', '192.0.2.44'], 2), '203.0.113.9');
+  // Too few entries, or something that is not an address: the connection's address.
+  assert.equal(at('203.0.113.9', 2), '10.0.0.1');
+  assert.equal(at('not-an-address', 1), '10.0.0.1');
+  assert.equal(at('', 1), '10.0.0.1');
+  assert.equal(at('2001:db8::1', 1), '2001:db8::1');
 });
 
 test('HSTS only in production; CSP forbids inline script and framing', () => {
@@ -86,6 +103,26 @@ test('HSTS only in production; CSP forbids inline script and framing', () => {
   const csp = securityHeaders({ production: false })['content-security-policy'];
   assert.match(csp, /script-src 'self'(;|$)/);
   assert.match(csp, /frame-ancestors 'none'/);
+});
+
+test('static files: dotfiles are not served, even with the dot percent-encoded', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'aw-static-'));
+  await writeFile(path.join(root, 'app.js'), 'ok');
+  await writeFile(path.join(root, '.env'), 'SYNTHETIC_SECRET=1');
+  await mkdir(path.join(root, '.git'));
+  await writeFile(path.join(root, '.git', 'config'), 'x');
+  const server = http.createServer(async (req, res) => {
+    if (!(await serveStatic(req, res, root, new URL(req.url, 'http://x').pathname))) { res.statusCode = 404; res.end(); }
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const get = async (p) => (await fetch(`http://127.0.0.1:${server.address().port}${p}`)).status;
+  try {
+    assert.equal(await get('/app.js'), 200);
+    for (const p of ['/.env', '/%2eenv', '/%2Eenv', '/.git/config', '/%2egit/config', '/a/..%2f.env']) assert.equal(await get(p), 404, p);
+  } finally {
+    server.close();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('static path resolution cannot escape the root', () => {

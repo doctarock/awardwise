@@ -5,6 +5,7 @@
  * framing. Frontend code must therefore live in static .js/.css files.
  */
 import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
 
 const BASE_HEADERS = {
   'content-security-policy': [
@@ -47,12 +48,19 @@ export function resolveRequestId(header) {
   return value && REQUEST_ID.test(value) ? value : randomUUID();
 }
 
-/** Client IP; only honours X-Forwarded-For when explicitly configured to trust a proxy. */
-export function clientIp(req, trustProxy) {
-  if (trustProxy) {
-    const xff = req.headers['x-forwarded-for'];
-    const first = (Array.isArray(xff) ? xff[0] : xff)?.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return req.socket?.remoteAddress ?? 'unknown';
+/**
+ * Client IP. X-Forwarded-For is honoured only when configured to trust a
+ * proxy, and then only the part the trusted proxies wrote: each proxy
+ * appends the address it received the request from, so with `hops` proxies
+ * in front the client is the hops-th entry from the right. Entries to its
+ * left were sent by the client and can say anything, so they are never used.
+ * A missing or malformed entry falls back to the connection's address.
+ */
+export function clientIp(req, trustProxy, hops = 1) {
+  const socketIp = req.socket?.remoteAddress ?? 'unknown';
+  if (!trustProxy) return socketIp;
+  const xff = req.headers['x-forwarded-for'];
+  const entries = (Array.isArray(xff) ? xff.join(',') : xff ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  const candidate = entries.length >= hops ? entries[entries.length - hops] : null;
+  return candidate && isIP(candidate) ? candidate : socketIp;
 }

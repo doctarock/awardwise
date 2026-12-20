@@ -89,11 +89,11 @@ erDiagram
 | Table | Key columns | Notes |
 |---|---|---|
 | `identity.users` | `id`, `email` (citext, unique), `email_verified_at`, `password_hash`, `status` (active/locked/deactivated), `created_at` | One AwardWise identity per person, independent of any employer. Password hashing: `scrypt` from `node:crypto` (memory-hard, no native dependency), parameters stored with the hash for upgrades |
-| `identity.sessions` | `id`, `user_id`, `token_hash` (SHA-256 of an opaque 256-bit token), `created_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `revoked_at`, `mfa_verified_at`, `user_agent`, `ip_prefix` | Server-side sessions in an HttpOnly, Secure, SameSite=Lax cookie. Revocation is immediate (row check per request). Token rotated on login and privilege change |
-| `identity.mfa_factors` | `id`, `user_id`, `type` (totp; webauthn later), `secret_ciphertext`, `confirmed_at`, `last_used_step` | Secrets encrypted at the application layer (envelope key from secret manager) |
-| `identity.recovery_codes` | `user_id`, `code_hash`, `used_at` | |
-| `identity.auth_attempts` | `key_hash`, `window_start`, `count` | Shared, Postgres-backed rate limiting for login/reset/MFA |
-| `identity.email_tokens` | `id`, `user_id`, `purpose` (verify/reset), `token_hash`, `expires_at`, `used_at` | |
+| `identity.sessions` | `id`, `user_id`, `token_hash` (SHA-256 of an opaque 256-bit token), `created_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `revoked_at`, `revoked_reason`, `user_agent`, `ip_address` (full address; see the [review](../security/review-2026-12.md#privacy-findings), P2) | Server-side sessions in an HttpOnly, Secure, SameSite=Lax cookie. Revocation is immediate (row check per request). Token rotated on login and privilege change |
+| `identity.mfa_factors` *(not built)* | `id`, `user_id`, `type` (totp; webauthn later), `secret_ciphertext`, `confirmed_at`, `last_used_step` | Secrets encrypted at the application layer (envelope key from secret manager) |
+| `identity.recovery_codes` *(not built)* | `user_id`, `code_hash`, `used_at` | |
+| `identity.auth_throttle` | `key` (kind and SHA-256 of the email or address), `window_start`, `attempts` | Shared, Postgres-backed rate limiting for sign-in, registration, reset and link redemption |
+| `identity.email_tokens` | `id`, `user_id`, `purpose` (verify/reset), `email`, `token_hash`, `expires_at`, `used_at`, `revoked_at` | |
 
 > **Built in Milestone 015 (ADR-0029), `0020_account_closure.sql`:** `identity.users.status` gains `closed` with `closed_at`; the row stays, without the person's address and usually without their name. `identity.close_account()` erases the person's rows in `identity`, `notify` and `personal`. `personal.evidence_shares.evidence_item_id` becomes null when its item is erased. Nothing can be added to `personal` for an account that is not active.
 
@@ -103,7 +103,7 @@ erDiagram
 
 | Table | Notes |
 |---|---|
-| `personal.profiles` | `user_id` PK, legal and preferred names, date of birth (encrypted), phone, address. RLS: owner only |
+| `personal.profiles` *(not built)* | Planned: `user_id` PK, legal and preferred names, date of birth (encrypted), phone, address. RLS: owner only. AwardWise holds none of these today |
 | `personal.qualifications` | Person-owned record of qualifications/licences (title, issuer, AQF level if known, awarded date, expiry). Portable across employers |
 | `personal.evidence_items` | Person-owned evidence (description, object-storage key, content hash, uploaded_at). Files in S3-compatible storage, never in the database |
 | `personal.evidence_shares` | `evidence_item_id`, `organisation_id`, `employment_link_id`, `shared_at`, `revoked_at`. The only route by which an employer sees personal items |
@@ -147,8 +147,8 @@ initiate a claim by organisation code; it still needs employer verification.
 
 | Table | Notes |
 |---|---|
-| `audit.events` | `id bigint`, `occurred_at`, `actor_user_id`, `actor_type` (user/system/admin), `organisation_id` (nullable), `action`, `target_type`, `target_id`, `request_id`, `ip_prefix`, `details jsonb` (identifiers and changed field *names*, never sensitive values). App role: INSERT, SELECT only |
-| `audit.record_access` | Who viewed which employee record and when (APP 11/12 support). Batched writes |
+| `audit.events` | `id bigint`, `occurred_at`, `actor_user_id`, `actor_type` (user/system/admin), `organisation_id` (nullable), `action`, `target_type`, `target_id`, `request_id`, `ip_address` (full address), `details jsonb` (identifiers and changed field *names*, never sensitive values). App role: INSERT, SELECT only |
+| `audit.record_access` *(not built)* | Who viewed which employee record and when (APP 11/12 support). Batched writes |
 
 ## Later milestones (outline)
 
