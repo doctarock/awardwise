@@ -1,6 +1,6 @@
 // AwardWise employer portal (Milestone 011, ADR-0026): sign-in, organisation
 // choice, navigation by permission, and the hash router.
-import { api, clearFlash, field, flash, flashAfter, h, show, state, submitting, section, ROLE_LABELS } from './ui.js';
+import { api, clearFlash, field, flash, flashAfter, h, secondFactorStep, show, state, submitting, section, ROLE_LABELS } from './ui.js';
 import { dashboardView } from './views/dashboard.js';
 import { employeeView, importView, workforceView } from './views/workforce.js';
 import { classificationListView, classificationRequestView, newClassificationView } from './views/classification.js';
@@ -66,8 +66,12 @@ function signInView(message) {
   form.addEventListener('submit', submitting(form, async (input) => {
     const r = await api('POST', '/api/v1/identity/login', input);
     state.csrf = r.data.csrfToken;
-    if (location.hash.startsWith('#/sign-in')) history.replaceState(null, '', '#/');
-    await boot();
+    const done = async () => {
+      if (location.hash.startsWith('#/sign-in')) history.replaceState(null, '', '#/');
+      await boot();
+    };
+    if (r.data.secondFactorRequired) return show(section('Two-step verification', secondFactorStep(done)));
+    await done();
   }));
   show(
     message ? section(null, h('p', { class: 'status-ok' }, message)) : null,

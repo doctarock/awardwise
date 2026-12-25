@@ -643,7 +643,7 @@ Decisions in [ADR-0030](docs/decisions/0030-backups.md); how to run them in [Bac
 
 **First drill (2026-12-17, development data):** 4,354 rows, 2,002 rules and 33 files in 2.3 seconds, then again onto an empty server with a limited owner, where the API started on the copy. One 44-byte SYNTHETIC document was reported missing: it was uploaded through the container and is in the Docker volume, as the local development guide describes.
 
-**Not built (015, the remainder):** copying backups off the machine and scheduling them (deployment); retention limits (audit events, finished jobs, payroll rows, sessions) and deleting an organisation; encryption at rest for sensitive fields; load tests; time-limited support access; a second sign-in factor (found in the review).
+**Not built (015, the remainder):** copying backups off the machine and scheduling them (deployment); retention limits (audit events, finished jobs, payroll rows, sessions) and deleting an organisation; encryption at rest for sensitive fields; load tests; time-limited support access.
 
 ### 🟡 Milestone 015 — Production readiness (automatic tests)
 `.github/workflows/ci.yml` runs every suite on each push to `main` and each pull request, and separately builds the containers, starts the stack and rehearses a restore ([what it covers](docs/operations/local-development.md#automatic-tests)). No secrets, no live services.
@@ -677,19 +677,35 @@ The findings, what was reviewed and where personal information is held and goes:
 
 **Tests:** `tests/security/client-address.test.js` (2) and 2 in `tests/unit/http-utils.test.js`; each failed on the code before the fix (request 21 was accepted, and registration answered 500). The schema check failed when `payroll` was taken out of its list.
 
-**Open, in order of importance:** no second sign-in factor (high before launch, recommended next); nothing personal expires (the retention item); payroll uploads kept in full, unencrypted at the application level; full IP addresses kept; registration reveals that an address has an account (decision needed); no breached-password screening; throttle keys are unsalted hashes. Before launch: a privacy policy and collection notice naming the mail provider and hosting (product owner, with legal advice).
+**Open, in order of importance:** ~~no second sign-in factor~~ (built next, see below); nothing personal expires (the retention item); payroll uploads kept in full, unencrypted at the application level; full IP addresses kept; registration reveals that an address has an account (decision needed); no breached-password screening; throttle keys are unsalted hashes. Before launch: a privacy policy and collection notice naming the mail provider and hosting (product owner, with legal advice).
+
+### 🟡 Milestone 015 — Production readiness (two-step verification)
+Decisions in [ADR-0032](docs/decisions/0032-two-step-verification.md). Migration `0023_two_factor`. OpenAPI v0.21.0. New settings `MFA_ENCRYPTION_KEY` (secret; required in production), `MFA_ISSUER`, `MFA_REQUIRE_STAFF` (must be true in production).
+
+**What was built:**
+* **Authenticator codes** (RFC 6238, no dependency) with ten single-use **recovery codes**. The secret is encrypted with a key outside the database and bound to the person; each code works once.
+* **Signing in:** with it on, the password gives a 10-minute session that can only finish signing in or sign out; the code replaces it with a new session. All four sign-in pages (account, employer portal, employee pages, staff console) ask for the code.
+* **Staff:** no staff powers, in staff routes or in row policies, until the session has passed the second factor. The staff console says so and links to the account page.
+* **Account page:** turn it on (setup key and an `otpauth://` link), replace recovery codes, turn it off. Turning it on signs out other devices. Changing the password, closing the account and turning it off ask for a code. Closing erases the authenticator and codes.
+* **Support:** `platform-admin reset-second-factor <email>`, audited, for a lost phone and lost codes.
+
+**Tests:** `tests/unit/totp.test.js` (6, including the RFC 6238 and RFC 4226 test values), `tests/integration/second-factor.test.js` (10), `tests/security/second-factor.test.js` (3). **Mutation checks**, all 17 caught and reverted: a waiting session reaching other routes; staff powers without verification (in the route definer and in the database function); a code used twice, one after another or at the same moment; older codes accepted; recovery codes reusable or kept when replaced; other sessions kept on turning it on; the password change, closing or turning off without a code or password; closing keeping the authenticator; codes not limited; the waiting session upgraded instead of replaced; the secret not bound to the person; sign-in skipping the code; a waiting session lasting as long as a full one. The same-moment case first survived; a test of three simultaneous sign-ins with one code was added.
+
+**Tried in a browser (2026-12-23, development data, headless Chrome):** on a SYNTHETIC account, turned it on from the account page, saw ten recovery codes, signed out, signed in with a wrong code (refused) then the right one, signed in to the employer portal with a recovery code, and opened the staff console as a non-staff account. No JS exceptions, console errors or dialogs. The reset command was then tried on the same account.
+
+**Not built:** a QR code for setup (text key and link only); passkeys; employers requiring it of their members; a support page for resets (part of time-limited support access).
 
 ## Current milestone
-**Milestone 015** (production readiness) has started: people can close their account (ADR-0029), backups can be made, restored and rehearsed (ADR-0030), CI runs on GitHub Actions, failures are recorded and watched (ADR-0031), and the code has had a security and privacy review. **Milestone 014** (billing) is set aside. **Milestone 013** (payroll data, ADR-0028) is built except a first live provider: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+**Milestone 015** (production readiness) has started: people can close their account (ADR-0029), backups can be made, restored and rehearsed (ADR-0030), CI runs on GitHub Actions, failures are recorded and watched (ADR-0031), the code has had a security and privacy review, and accounts can use two-step verification, required for staff (ADR-0032). **Milestone 014** (billing) is set aside. **Milestone 013** (payroll data, ADR-0028) is built except a first live provider: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
 
-## Test results (2026-12-20, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
+## Test results (2026-12-23, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
 
 | Suite | Command | Tests | Result |
 |---|---|---|---|
-| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements; monitoring) | `npm run test:unit` | 264 | ✅ 264 pass |
-| Integration (real DB and HTTP; local fixture server, no live network; employer and employee portal acceptance; payroll; account closure; backups and restores; monitoring) | `npm run test:integration` | 287 | ✅ 287 pass |
-| Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records, employee access, sharing and disputes; payroll guards; account closure; client address behind a proxy) | `npm run test:security` | 173 | ✅ 173 pass |
-| Syntax | `npm run check` | 222 files | ✅ |
+| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements; monitoring; authenticator codes) | `npm run test:unit` | 271 | ✅ 271 pass |
+| Integration (real DB and HTTP; local fixture server, no live network; employer and employee portal acceptance; payroll; account closure; backups and restores; monitoring; two-step verification) | `npm run test:integration` | 297 | ✅ 297 pass |
+| Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records, employee access, sharing and disputes; payroll guards; account closure; client address behind a proxy; two-step verification and staff powers) | `npm run test:security` | 176 | ✅ 176 pass |
+| Syntax | `npm run check` | 227 files | ✅ |
 
 **Milestone 007 verification:**
 * **Mutation checks**, each caught and then reverted:
@@ -855,4 +871,4 @@ The findings, what was reviewed and where personal information is held and goes:
 7. **Try the employee portal** at `/my/`. An employee sees a pay check only after the employer shares it from the assessment page (final; a reassessment stays shared).
 8. **Try payroll import** at `/portal/` → Payroll: connect a CSV source, import a pay run export, map its pay codes, then assess the pay run.
 9. **Product owner decision for 013:** which payroll provider to connect first (Employment Hero, Xero, MYOB or Deputy), and an account or sandbox to verify its current API against. Until then only CSV import is offered.
-10. **Next in order:** a second sign-in factor (the review's main open finding), then retention limits; or 013's provider once an account is available.
+10. **Next in order:** retention limits (the review's main privacy finding, needs periods agreed), then encryption at rest; or 013's provider once an account is available.

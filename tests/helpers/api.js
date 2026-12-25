@@ -7,8 +7,15 @@ import { createLogger } from '#platform/logger.js';
 import { createApp } from '../../apps/api/src/app.js';
 import { testUrls } from './db.js';
 
+/** SYNTHETIC: a fixed test-only key for authenticator secrets. */
+export const TEST_MFA_KEY = Buffer.alloc(32, 7).toString('base64');
+
 export async function startApi(pool, env = {}) {
-  const config = loadConfig({ DATABASE_URL: testUrls().appUrl, NODE_ENV: 'test', PASSWORD_SCRYPT_N: '1024', RATE_LIMIT_MAX: '100000', ...env });
+  // Most suites sign staff in with a password only; the two-step suite turns the staff requirement on.
+  const config = loadConfig({
+    DATABASE_URL: testUrls().appUrl, NODE_ENV: 'test', PASSWORD_SCRYPT_N: '1024', RATE_LIMIT_MAX: '100000',
+    MFA_ENCRYPTION_KEY: TEST_MFA_KEY, MFA_REQUIRE_STAFF: 'false', ...env,
+  });
   const app = await createApp({ config, logger: createLogger({ level: 'silent' }), pool, expectedSchemaVersion: 1, version: 'test' });
   const server = createServer(app.handler);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

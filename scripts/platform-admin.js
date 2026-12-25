@@ -4,6 +4,7 @@
  *   node scripts/platform-admin.js list
  *   node scripts/platform-admin.js grant <email> <kb_editor|kb_publisher|platform_admin>
  *   node scripts/platform-admin.js revoke <email>
+ *   node scripts/platform-admin.js reset-second-factor <email>   (lost phone and recovery codes, ADR-0032)
  *
  * Deliberately NOT exposed through the API: staff roles are granted by an
  * operator with schema-owner credentials (MIGRATION_DATABASE_URL), and every
@@ -15,11 +16,11 @@ import { PLATFORM_ROLES } from '#knowledgebase/platform-roles.js';
 
 const [command, email, role] = process.argv.slice(2);
 const usage = () => {
-  process.stderr.write('Usage: platform-admin.js list | grant <email> <role> | revoke <email>\n');
+  process.stderr.write('Usage: platform-admin.js list | grant <email> <role> | revoke <email> | reset-second-factor <email>\n');
   process.stderr.write(`Roles: ${PLATFORM_ROLES.join(', ')}\n`);
   process.exit(64);
 };
-if (!['list', 'grant', 'revoke'].includes(command)) usage();
+if (!['list', 'grant', 'revoke', 'reset-second-factor'].includes(command)) usage();
 if (command !== 'list' && !email) usage();
 if (command === 'grant' && !PLATFORM_ROLES.includes(role)) usage();
 
@@ -49,7 +50,19 @@ try {
       const { rows } = await client.query('SELECT id FROM identity.users WHERE email = lower($1)', [email]);
       if (!rows[0]) throw new Error(`No AwardWise account uses ${email}`);
       const userId = rows[0].id;
-      if (command === 'grant') {
+      if (command === 'reset-second-factor') {
+        // Only after checking who is asking, outside AwardWise. They are signed out everywhere.
+        const r = await client.query('DELETE FROM identity.mfa_factors WHERE user_id = $1', [userId]);
+        if (r.rowCount === 0) throw new Error(`${email} does not have two-step verification on`);
+        await client.query('DELETE FROM identity.mfa_recovery_codes WHERE user_id = $1', [userId]);
+        await client.query("UPDATE identity.sessions SET revoked_at = now(), revoked_reason = 'admin' WHERE user_id = $1 AND revoked_at IS NULL", [userId]);
+        await client.query(
+          "INSERT INTO audit.events (actor_type, action, target_type, target_id, details) VALUES ('system', 'identity.second_factor_reset', 'user', $1, '{\"via\":\"cli\"}'::jsonb)",
+          [userId],
+        );
+        await client.query('COMMIT');
+        process.stdout.write(`Removed two-step verification from ${email} and signed them out. They can sign in with their password and set it up again.\n`);
+      } else if (command === 'grant') {
         await client.query(
           `INSERT INTO identity.platform_admins (user_id, role) VALUES ($1, $2)
            ON CONFLICT (user_id) DO UPDATE SET role = EXCLUDED.role, revoked_at = NULL, granted_at = now()`,
@@ -59,13 +72,15 @@ try {
         const r = await client.query('UPDATE identity.platform_admins SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [userId]);
         if (r.rowCount === 0) throw new Error(`${email} has no active platform role`);
       }
-      await client.query(
-        `INSERT INTO audit.events (actor_type, action, target_type, target_id, details)
-         VALUES ('system', $1, 'user', $2, $3::jsonb)`,
-        [`platform_admin.${command === 'grant' ? 'granted' : 'revoked'}`, userId, JSON.stringify({ role: role ?? null, via: 'cli' })],
-      );
-      await client.query('COMMIT');
-      process.stdout.write(`${command === 'grant' ? `Granted ${role} to` : 'Revoked platform role from'} ${email}\n`);
+      if (command !== 'reset-second-factor') {
+        await client.query(
+          `INSERT INTO audit.events (actor_type, action, target_type, target_id, details)
+           VALUES ('system', $1, 'user', $2, $3::jsonb)`,
+          [`platform_admin.${command === 'grant' ? 'granted' : 'revoked'}`, userId, JSON.stringify({ role: role ?? null, via: 'cli' })],
+        );
+        await client.query('COMMIT');
+        process.stdout.write(`${command === 'grant' ? `Granted ${role} to` : 'Revoked platform role from'} ${email}\n`);
+      }
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;

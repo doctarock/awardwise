@@ -174,3 +174,16 @@ export const label = (pairs, v) => pairs.find(([k]) => k === v)?.[1] ?? v ?? 'â€
 export const unreviewedNote = (status) => (status === 'unreviewed'
   ? h('p', { class: 'notice' }, 'This uses award data published from the official source but not yet reviewed by AwardWise staff. Treat the result as provisional.')
   : null);
+
+/** After the password, for an account with two-step verification (ADR-0032). Shared with the employee pages. */
+export function secondFactorStep(onDone) {
+  const form = h('form', { class: 'stack' },
+    field('Code from your authenticator app, or a recovery code', 'code', { required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 20, autofocus: true }),
+    h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Continue'), h('a', { href: '/account/#/sign-in' }, 'Start again')));
+  form.addEventListener('submit', submitting(form, async ({ code }) => {
+    const r = await api('POST', '/api/v1/identity/second-factor/verify', { code });
+    state.csrf = r.data.csrfToken;
+    await onDone();
+  }));
+  return form;
+}

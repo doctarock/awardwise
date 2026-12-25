@@ -48,18 +48,30 @@ test('rejects non-postgres database URLs without echoing the secret', () => {
   );
 });
 
+test('two-step verification settings (ADR-0032)', () => {
+  const key = Buffer.alloc(32, 9).toString('base64');
+  assert.equal(loadConfig({ ...BASE, MFA_ENCRYPTION_KEY: key }).MFA_REQUIRE_STAFF, true);
+  for (const bad of ['short', Buffer.alloc(16, 1).toString('base64'), Buffer.alloc(33, 1).toString('base64')]) {
+    assert.throws(() => loadConfig({ ...BASE, MFA_ENCRYPTION_KEY: bad }), /MFA_ENCRYPTION_KEY must be 32 random bytes/);
+  }
+  const prod = { ...BASE, NODE_ENV: 'production', DATABASE_SSL: 'require', PUBLIC_BASE_URL: 'https://app.example.com', KB_ALLOW_SYNTHETIC: 'false', MFA_ENCRYPTION_KEY: key };
+  assert.ok(loadConfig(prod));
+  assert.throws(() => loadConfig({ ...prod, MFA_REQUIRE_STAFF: 'false' }), /MFA_REQUIRE_STAFF must be true/);
+});
+
 test('production requires database TLS, an https public URL and no synthetic legal data', () => {
   assert.throws(
     () => loadConfig({ ...BASE, NODE_ENV: 'production', PUBLIC_BASE_URL: 'http://example.com' }),
     (err) => {
-      assert.equal(err.problems.length, 3);
+      assert.equal(err.problems.length, 4);
+      assert.ok(err.problems.some((p) => p.startsWith('MFA_ENCRYPTION_KEY')));
       assert.ok(err.problems.some((p) => p.startsWith('DATABASE_SSL')));
       assert.ok(err.problems.some((p) => p.startsWith('PUBLIC_BASE_URL')));
       assert.ok(err.problems.some((p) => p.startsWith('KB_ALLOW_SYNTHETIC')));
       return true;
     },
   );
-  const c = loadConfig({ ...BASE, NODE_ENV: 'production', DATABASE_SSL: 'verify-full', PUBLIC_BASE_URL: 'https://app.example.com', KB_ALLOW_SYNTHETIC: 'false' });
+  const c = loadConfig({ ...BASE, NODE_ENV: 'production', DATABASE_SSL: 'verify-full', PUBLIC_BASE_URL: 'https://app.example.com', KB_ALLOW_SYNTHETIC: 'false', MFA_ENCRYPTION_KEY: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=' });
   assert.equal(c.NODE_ENV, 'production');
 });
 

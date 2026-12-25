@@ -42,6 +42,7 @@ services:
       FWC_MAPD_SUBSCRIPTION_KEY: ${FWC_MAPD_SUBSCRIPTION_KEY:-}
       # Turns on /health/checks for an uptime monitor (docs/operations/monitoring.md).
       MONITOR_TOKEN: ${MONITOR_TOKEN:-}
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
     healthcheck:
       disable: true
     depends_on:

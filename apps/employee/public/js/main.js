@@ -2,7 +2,7 @@
 // the hash router. Everything shown is the person's own: their employers'
 // records of them (over a verified link), what those employers chose to
 // share, and their own qualifications and evidence.
-import { api, clearFlash, field, flash, h, section, show, state, submitting } from '/portal/js/ui.js';
+import { api, clearFlash, field, flash, h, secondFactorStep, section, show, state, submitting } from '/portal/js/ui.js';
 import { homeView } from './views/home.js';
 import { employersView, employmentView } from './views/employment.js';
 import { payListView, payView } from './views/pay.js';
@@ -48,8 +48,12 @@ function signInView(message) {
   form.addEventListener('submit', submitting(form, async (input) => {
     const r = await api('POST', '/api/v1/identity/login', input);
     state.csrf = r.data.csrfToken;
-    if (location.hash.startsWith('#/sign-in')) history.replaceState(null, '', '#/');
-    await boot();
+    const done = async () => {
+      if (location.hash.startsWith('#/sign-in')) history.replaceState(null, '', '#/');
+      await boot();
+    };
+    if (r.data.secondFactorRequired) return show(section('Two-step verification', secondFactorStep(done)));
+    await done();
   }));
   show(
     message ? section(null, h('p', { class: 'status-ok' }, message)) : null,

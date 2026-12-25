@@ -17,6 +17,12 @@
  *
  * Non-members get 404 (not 403) for organisation routes, so the existence of
  * other organisations is not revealed.
+ *
+ * Second factor (ADR-0032): a session that has passed only the password is
+ * refused everywhere except routes declared `allowPending` (finishing sign-in,
+ * signing out). Staff powers need a verified second factor: the transaction
+ * setting app.staff_verified is 'on' only then (or when MFA_REQUIRE_STAFF is
+ * off), and app.current_platform_role() answers only when it is.
  */
 import { mapDatabaseError, withTransaction } from '#platform/db.js';
 import { AuthenticationError, ForbiddenError, NotFoundError } from '#platform/errors.js';
@@ -24,6 +30,7 @@ import { parseCookies } from '#platform/http/cookies.js';
 import { isUuid } from '#platform/validation.js';
 import { csrfTokenMatches, SESSION_COOKIE } from '#identity/tokens.js';
 import { resolveSession } from '#identity/service.js';
+import { SecondFactorRequiredError } from '#identity/mfa.js';
 import { getMembership } from '#organisations/service.js';
 import { allPlatformPermissions, platformRoleHas } from '#knowledgebase/platform-roles.js';
 
@@ -46,7 +53,7 @@ function checkOrigin(ctx) {
  * @param {{ pool: import('pg').Pool, config: object, catalog: object }} deps
  */
 export function createRouteDefiner(router, { pool, config, catalog }) {
-  return function define({ method, path, auth, permission, handler }) {
+  return function define({ method, path, auth, permission, handler, allowPending = false }) {
     if (!AUTH_LEVELS.includes(auth)) throw new Error(`Route ${method} ${path} must declare auth: ${AUTH_LEVELS.join('|')}`);
     if (auth === 'organisation') {
       if (!path.includes(':orgId')) throw new Error(`Organisation route ${path} must include :orgId`);
@@ -65,11 +72,13 @@ export function createRouteDefiner(router, { pool, config, catalog }) {
       const token = sessionTokenFrom(ctx.req);
       const session = token ? await resolveSession(pool, token, { idleMinutes: config.SESSION_IDLE_TIMEOUT_MINUTES }) : null;
       if (!session) throw new AuthenticationError();
+      if (session.secondFactorPending && !allowPending) throw new SecondFactorRequiredError();
       if (UNSAFE.has(method) && !csrfTokenMatches(token, ctx.req.headers['x-csrf-token'])) {
         throw new ForbiddenError('A valid CSRF token is required.');
       }
 
-      const settings = { 'app.user_id': session.user.id, 'app.request_id': ctx.requestId };
+      const staffVerified = Boolean(session.secondFactorVerifiedAt) || !config.MFA_REQUIRE_STAFF;
+      const settings = { 'app.user_id': session.user.id, 'app.request_id': ctx.requestId, 'app.staff_verified': staffVerified ? 'on' : 'off' };
       let organisationId = null;
       if (auth === 'organisation') {
         organisationId = ctx.params.orgId;
@@ -95,7 +104,12 @@ export function createRouteDefiner(router, { pool, config, catalog }) {
               // Hide the admin API from non-staff (404), and check the specific permission (403).
               const { rows } = await db.query('SELECT app.current_platform_role() AS role');
               const role = rows[0].role;
-              if (!role) throw new NotFoundError();
+              if (!role) {
+                // Staff without a verified second factor are told why; everyone else gets 404.
+                const staff = await db.query('SELECT 1 FROM identity.platform_admins WHERE user_id = $1 AND revoked_at IS NULL', [session.user.id]);
+                if (staff.rows.length) throw new SecondFactorRequiredError('AwardWise staff pages need two-step verification. Turn it on in your account, then sign in again.', 403);
+                throw new NotFoundError();
+              }
               if (!platformRoleHas(role, permission)) {
                 ctx.log.info('platform permission denied', { permission, role });
                 throw new ForbiddenError();
@@ -111,6 +125,6 @@ export function createRouteDefiner(router, { pool, config, catalog }) {
       }
     };
 
-    router.add(method, path, wrapped, { auth, permission: permission ?? null });
+    router.add(method, path, wrapped, { auth, permission: permission ?? null, allowPending });
   };
 }

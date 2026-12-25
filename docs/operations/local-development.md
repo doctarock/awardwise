@@ -48,6 +48,16 @@ Actions are pinned to a commit. To update one, take the commit of its new releas
 
 The staff console's **Operations** page (platform administrators) shows workers, queues, jobs that gave up and error reports. To try the uptime check, set `MONITOR_TOKEN` (32+ characters) and request `/health/checks` with `Authorization: Bearer <token>`. See [monitoring](monitoring.md).
 
+## Two-step verification
+
+To turn it on (Account → Two-step verification), set `MFA_ENCRYPTION_KEY` in `.env`:
+
+```sh
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+```
+
+Staff pages need it: a staff account must turn it on and sign in with a code before `/admin/` opens. On a development machine you can set `MFA_REQUIRE_STAFF=false` instead (refused in production). Someone who has lost their phone and recovery codes can be reset with `npm run platform-admin -- reset-second-factor someone@example.test`. See [ADR-0032](../decisions/0032-two-step-verification.md).
+
 ## Staff (platform administrator) roles
 
 The knowledgebase admin console is at http://localhost:3000/admin/. Staff roles are granted only by an operator with schema-owner credentials:

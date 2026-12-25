@@ -10,6 +10,7 @@ import { AuthenticationError } from '#platform/errors.js';
 import { enqueueJob } from '#platform/jobs.js';
 import { DELETE_FILES_JOB } from '#personal/module.js';
 import { leaveLink, listMyLinks } from '#workforce/links.js';
+import { removeSecondFactor, requireSecondFactor } from './mfa.js';
 import { verifyPassword } from './passwords.js';
 
 const isActive = (link) => ['claimed', 'verified'].includes(link.status);
@@ -18,7 +19,7 @@ const isActive = (link) => ['claimed', 'verified'].includes(link.status);
 export async function previewClosure(client, { backupRetentionDays }) {
   const organisations = (await client.query('SELECT * FROM identity.account_closure_organisations()')).rows;
   const { rows: [r] } = await client.query(
-    `SELECT app.current_platform_role() IS NOT NULL AS staff,
+    `SELECT EXISTS (SELECT 1 FROM identity.platform_admins WHERE user_id = app.current_user_id() AND revoked_at IS NULL) AS staff,
             identity.account_name_is_kept() AS name_kept,
             (SELECT count(*)::int FROM workforce.change_requests WHERE requested_by = app.current_user_id() AND status = 'open') AS corrections,
             (SELECT count(*)::int FROM workforce.disputes WHERE raised_by = app.current_user_id() AND status = 'open') AS disputes,
@@ -37,15 +38,17 @@ export async function previewClosure(client, { backupRetentionDays }) {
   };
 }
 
-export async function closeAccount(client, { password }) {
+export async function closeAccount(client, { password, code }, { config }) {
   const { rows: [{ id, h }] } = await client.query('SELECT app.current_user_id() AS id, identity.current_password_hash() AS h');
   if (!h || !(await verifyPassword(password, h))) throw new AuthenticationError('The password is incorrect.');
+  await requireSecondFactor(client, code, { config });
   await closeCurrentAccount(client, id);
 }
 
 /** Closes the account the transaction acts for. Also used after a restore, for accounts closed since the backup (ADR-0030). */
 export async function closeCurrentAccount(client, id) {
   for (const link of (await listMyLinks(client)).filter(isActive)) await leaveLink(client, link.id, { accountClosed: true });
+  await removeSecondFactor(client, id);
   await client.query('SELECT identity.close_account()');
   await enqueueJob(client, { type: DELETE_FILES_JOB, idempotencyKey: id, payload: { userId: id }, maxAttempts: 20 });
 }

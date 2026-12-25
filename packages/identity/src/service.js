@@ -82,18 +82,27 @@ export async function authenticate(pool, { email, password }, { scryptN }) {
   return { ok: true, userId: candidate.user_id, reason: null };
 }
 
-/** Create a session for an authenticated user. Returns the bearer token (never stored). */
-export async function createSession(pool, userId, { idleMinutes, absoluteHours, userAgent, ip }) {
+/** How long a session that has passed only the password lasts (ADR-0032). */
+export const PENDING_SESSION_MINUTES = 10;
+
+/**
+ * Create a session for an authenticated user. Returns the bearer token (never stored).
+ * `secondFactor`: 'pending' (password only: short-lived, can only finish signing in),
+ * 'verified' (both factors), or omitted (the person has no second factor).
+ */
+export async function createSession(pool, userId, { idleMinutes, absoluteHours, userAgent, ip, secondFactor }) {
   const token = newSessionToken();
+  const pending = secondFactor === 'pending';
+  const lifetime = pending ? PENDING_SESSION_MINUTES : absoluteHours * 60;
   const session = await withTransaction(
     pool,
     async (client) => {
       const { rows } = await client.query(
-        `INSERT INTO identity.sessions (user_id, token_hash, idle_expires_at, absolute_expires_at, user_agent, ip_address)
-         VALUES ($1, $2, least(now() + make_interval(mins => $3), now() + make_interval(hours => $4)),
-                 now() + make_interval(hours => $4), $5, $6)
-         RETURNING id, created_at, idle_expires_at, absolute_expires_at`,
-        [userId, hashSessionToken(token), idleMinutes, absoluteHours, userAgent?.slice(0, 512) ?? null, ip ?? null],
+        `INSERT INTO identity.sessions (user_id, token_hash, idle_expires_at, absolute_expires_at, user_agent, ip_address, mfa_pending, mfa_verified_at)
+         VALUES ($1, $2, least(now() + make_interval(mins => $3), now() + make_interval(mins => $4)),
+                 now() + make_interval(mins => $4), $5, $6, $7, CASE WHEN $8 THEN now() END)
+         RETURNING id, created_at, idle_expires_at, absolute_expires_at, mfa_pending, mfa_verified_at`,
+        [userId, hashSessionToken(token), idleMinutes, lifetime, userAgent?.slice(0, 512) ?? null, ip ?? null, pending, secondFactor === 'verified'],
       );
       return rows[0];
     },
@@ -113,6 +122,8 @@ export async function resolveSession(pool, token, { idleMinutes }) {
     user: { id: row.user_id, email: row.email, displayName: row.display_name },
     idleExpiresAt: row.idle_expires_at,
     absoluteExpiresAt: row.absolute_expires_at,
+    secondFactorPending: row.mfa_pending,
+    secondFactorVerifiedAt: row.mfa_verified_at,
   };
 }
 
@@ -123,9 +134,9 @@ export async function getCurrentUser(client) {
 
 export async function listSessions(client) {
   const { rows } = await client.query(
-    `SELECT id, created_at, last_seen_at, idle_expires_at, absolute_expires_at, user_agent, host(ip_address) AS ip_address
+    `SELECT id, created_at, last_seen_at, idle_expires_at, absolute_expires_at, user_agent, host(ip_address) AS ip_address, mfa_verified_at
        FROM identity.sessions
-      WHERE revoked_at IS NULL AND idle_expires_at > now() AND absolute_expires_at > now()
+      WHERE revoked_at IS NULL AND NOT mfa_pending AND idle_expires_at > now() AND absolute_expires_at > now()
       ORDER BY last_seen_at DESC`,
   );
   return rows;

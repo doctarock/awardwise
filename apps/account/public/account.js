@@ -54,6 +54,7 @@ async function api(method, path, body) {
   if (!res.ok) {
     const err = new Error(errorText(json, res.status));
     err.status = res.status;
+    err.code = json?.error?.code;
     throw err;
   }
   return json;
@@ -112,6 +113,34 @@ function takeToken(route) {
 
 // ------------------------------------------------------------ signed out
 
+async function signedIn() {
+  const next = sessionStorage.getItem(INVITE_KEY) ? '#/accept-invitation' : '#/notifications';
+  if (!location.hash || location.hash.startsWith('#/sign-in') || next !== '#/notifications') history.replaceState(null, '', next);
+  await boot();
+}
+
+/** The password was right; the account also needs a code (ADR-0032). */
+function secondFactorView() {
+  const form = h('form', { class: 'stack' },
+    field('Code from your authenticator app', 'code', { required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 20, autofocus: true }),
+    h('p', { class: 'muted' }, 'Lost your phone? Enter one of your recovery codes instead.'),
+    h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Continue'),
+      h('button', { type: 'button', class: 'secondary', onclick: (e) => guarded(async () => {
+        await api('POST', '/api/v1/identity/logout').catch(() => {});
+        signInView();
+      }, e.currentTarget) }, 'Cancel')));
+  form.addEventListener('submit', submitting(form, async ({ code }) => {
+    const r = await api('POST', '/api/v1/identity/second-factor/verify', { code });
+    csrf = r.data.csrfToken;
+    await signedIn();
+    if (r.data.method === 'recovery') {
+      flash(`You used a recovery code. ${r.data.recoveryCodesLeft} left. Make new ones under Account if you are running low.`, r.data.recoveryCodesLeft < 3 ? 'error' : 'ok');
+    }
+  }));
+  show(h('section', {}, h('h1', {}, 'Two-step verification'), form));
+  form.querySelector('input').focus();
+}
+
 function setSignedOut() {
   me = null;
   csrf = null;
@@ -128,9 +157,8 @@ function signInView(message) {
   form.addEventListener('submit', submitting(form, async (input) => {
     const r = await api('POST', '/api/v1/identity/login', input);
     csrf = r.data.csrfToken;
-    const next = sessionStorage.getItem(INVITE_KEY) ? '#/accept-invitation' : '#/notifications';
-    if (!location.hash || location.hash.startsWith('#/sign-in') || next !== '#/notifications') history.replaceState(null, '', next);
-    await boot();
+    if (r.data.secondFactorRequired) return secondFactorView();
+    await signedIn();
   }));
   show(
     message ? h('section', {}, h('p', { class: 'status-ok' }, message)) : null,
@@ -309,6 +337,70 @@ async function preferencesSection() {
 
 // ------------------------------------------------------------ account
 
+/** Two-step verification on the account page (ADR-0032). */
+function secondFactorSection() {
+  const sf = me.secondFactor;
+  const section = h('section', { id: 'two-step' }, h('h2', {}, 'Two-step verification'));
+  const reload = async () => { await boot(); location.hash = '#/account'; };
+  if (!sf.enabled) {
+    const form = h('form', { class: 'stack' },
+      field('Your password', 'password', { type: 'password', required: true, autocomplete: 'current-password' }),
+      h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Turn on two-step verification')));
+    form.addEventListener('submit', submitting(form, async (input) => {
+      const { data } = await api('POST', '/api/v1/identity/second-factor/setup', input);
+      const confirm = h('form', { class: 'stack' },
+        field('Code shown in the app', 'code', { required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 10 }),
+        h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Turn on')));
+      confirm.addEventListener('submit', submitting(confirm, async ({ code }) => {
+        const r = await api('POST', '/api/v1/identity/second-factor/confirm', { code });
+        csrf = r.data.csrfToken;
+        section.replaceChildren(h('h2', {}, 'Two-step verification is on'),
+          h('p', {}, 'Save these recovery codes somewhere safe, such as a password manager. Each works once, if you lose your phone. They are not shown again.'),
+          h('ul', { class: 'codes' }, r.data.recoveryCodes.map((c) => h('li', {}, h('code', {}, c)))),
+          h('p', { class: 'muted' }, 'You have been signed out on your other devices.'),
+          h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => guarded(reload) }, 'I have saved them')));
+      }));
+      section.replaceChildren(h('h2', {}, 'Set up your authenticator app'),
+        h('ol', {},
+          h('li', {}, 'In an authenticator app (for example Google Authenticator, Microsoft Authenticator or 1Password), add an account and choose to enter a setup key.'),
+          h('li', {}, 'Enter this key: ', h('code', { class: 'secret' }, data.secret.match(/.{1,4}/g).join(' ')), ' ', h('a', { href: data.otpauthUri }, 'or open it in the app on this device'), '.'),
+          h('li', {}, 'Enter the six-digit code the app shows.')),
+        confirm);
+      confirm.querySelector('input').focus();
+    }));
+    section.append(
+      h('p', {}, 'Signing in will also need a code from an app on your phone, so your password alone is not enough.'),
+      me.staffNeedsSecondFactor ? h('p', { class: 'status-warn' }, 'Your AwardWise staff role needs this. Staff pages stay closed until it is on.') : null,
+      form);
+    return section;
+  }
+  const codesForm = h('form', { class: 'stack' },
+    field('Code from your app', 'code', { required: true, autocomplete: 'one-time-code', maxlength: 20 }),
+    h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'secondary' }, 'Make new recovery codes')));
+  codesForm.addEventListener('submit', submitting(codesForm, async (input) => {
+    const r = await api('POST', '/api/v1/identity/second-factor/recovery-codes', input);
+    section.replaceChildren(h('h2', {}, 'New recovery codes'),
+      h('p', {}, 'Your old recovery codes no longer work. Save these; they are not shown again.'),
+      h('ul', { class: 'codes' }, r.data.recoveryCodes.map((c) => h('li', {}, h('code', {}, c)))),
+      h('div', { class: 'actions' }, h('button', { type: 'button', onclick: () => guarded(reload) }, 'I have saved them')));
+  }));
+  const offForm = h('form', { class: 'stack' },
+    field('Your password', 'password', { type: 'password', required: true, autocomplete: 'current-password' }),
+    field('Code from your app, or a recovery code', 'code', { required: true, autocomplete: 'one-time-code', maxlength: 20 }),
+    h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'danger' }, 'Turn off two-step verification')));
+  offForm.addEventListener('submit', submitting(offForm, async (input) => {
+    await api('POST', '/api/v1/identity/second-factor/disable', input);
+    flash('Two-step verification is off. Your password alone signs you in.');
+    await reload();
+  }));
+  section.append(
+    h('p', { class: 'status-ok' }, `On since ${fmtTime(sf.enabledAt)}. ${plural(sf.recoveryCodesLeft, 'recovery code')} left.`),
+    sf.recoveryCodesLeft < 3 ? h('p', { class: 'status-warn' }, 'You are running low on recovery codes. Make new ones.') : null,
+    h('details', {}, h('summary', {}, 'Recovery codes'), codesForm),
+    h('details', {}, h('summary', {}, 'Turn it off'), me.platformRole ? h('p', { class: 'status-warn' }, 'Your staff pages will close until you turn it on again.') : null, offForm));
+  return section;
+}
+
 function accountView() {
   const verify = me.emailVerified
     ? h('p', { class: 'status-ok' }, 'Confirmed')
@@ -330,6 +422,7 @@ function accountView() {
     h('section', {}, h('h2', {}, 'Email address'), h('p', {}, me.email), verify),
     h('section', {}, h('h2', {}, 'Profile'), nameForm),
     h('section', {}, h('h2', {}, 'Password'), h('p', { class: 'muted' }, 'Forgotten it? Sign out and use “Forgot your password?”.')),
+    secondFactorSection(),
     h('section', {}, h('h2', {}, 'Your data'),
       h('p', {}, h('a', { href: '/api/v1/me/reports/my-records.json', download: '' }, 'Download all your records'), ' (JSON). Open your evidence files from ', h('a', { href: '/my/#/records' }, 'My work'), '.'),
       h('p', {}, h('a', { href: '#/close-account' }, 'Close your account'))));
@@ -354,10 +447,11 @@ async function closeAccountView() {
   }
   const form = h('form', { class: 'stack' },
     field('Your password', 'password', { type: 'password', required: true, autocomplete: 'current-password' }),
+    me.secondFactor.enabled ? field('Code from your authenticator app, or a recovery code', 'code', { required: true, autocomplete: 'one-time-code', maxlength: 20 }) : null,
     h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'understood', required: true }), 'I understand that this cannot be undone'),
     h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'danger' }, 'Close my account'), h('a', { href: '#/account' }, 'Keep my account')));
-  form.addEventListener('submit', submitting(form, async ({ password }) => {
-    await api('POST', '/api/v1/identity/closure', { password });
+  form.addEventListener('submit', submitting(form, async ({ password, code }) => {
+    await api('POST', '/api/v1/identity/closure', code ? { password, code } : { password });
     sessionStorage.clear();
     setSignedOut();
     history.replaceState(null, '', '#/sign-in');
@@ -464,7 +558,7 @@ async function route() {
 async function boot() {
   try {
     const r = await api('GET', '/api/v1/identity/me');
-    me = r.data.user;
+    me = { ...r.data.user, secondFactor: r.data.secondFactor, platformRole: r.data.platformRole, staffNeedsSecondFactor: r.data.staffNeedsSecondFactor };
     csrf = r.data.csrfToken;
     document.getElementById('whoami').textContent = me.email;
     document.getElementById('nav-admin').hidden = !r.data.platformRole;
@@ -474,6 +568,7 @@ async function boot() {
     clearInterval(pollTimer);
     pollTimer = setInterval(() => { if (document.visibilityState === 'visible') refreshUnread(); }, 60_000);
   } catch (err) {
+    // A session waiting for its second factor (after a reload) starts again at the password.
     if (err.status !== 401) flash(err.message, 'error');
     setSignedOut();
   }

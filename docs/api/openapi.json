@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AwardWise API",
-    "version": "0.20.0",
+    "version": "0.21.0",
     "summary": "Australian employment awards and workplace compliance platform.",
     "description": "Versioned REST API. All successful responses use the envelope `{ \"data\": ..., \"meta\"?: ... }`; errors use `{ \"error\": { \"code\", \"message\", \"details\"?, \"requestId\" } }`. Every response carries an `x-request-id` header.\n\nAuthentication: a session cookie (`aw_session`, HttpOnly, SameSite=Lax) issued by register/login. Unsafe methods on authenticated routes require the `x-csrf-token` header (value returned by register, login and `GET /api/v1/identity/me`). Requests carrying an `Origin` header must be same-origin.\n\nTenant-scoped resources live under `/api/v1/organisations/{orgId}`. Callers who are not active members receive 404, not 403. Each operation lists the permission it needs in `x-awardwise-permission`.\n\nDates are `YYYY-MM-DD` strings. Lists that can grow without bound use cursor pagination (`limit`, `cursor`, `meta.page.nextCursor`).\n\nKnowledgebase: published legal information (`/api/v1/instruments…`) is readable by any signed-in user. Staff-only administration lives under `/api/v1/admin` (callers without a platform role receive 404). Money and percentages are decimal strings. The `x-awardwise-platform-permission` extension names the staff permission an admin operation needs."
   },
@@ -266,7 +266,7 @@
         ],
         "operationId": "login",
         "summary": "Start a session",
-        "description": "Sets the session cookie. Failures return one generic message. Throttled per email (10 per 15 min) and per IP.",
+        "description": "With two-step verification on, the password gives a SecondFactorPending session, valid for 10 minutes, that can only finish signing in or sign out.",
         "requestBody": {
           "required": true,
           "content": {
@@ -303,7 +303,14 @@
                   ],
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/SessionResult"
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/SessionResult"
+                        },
+                        {
+                          "$ref": "#/components/schemas/SecondFactorPending"
+                        }
+                      ]
                     }
                   }
                 }
@@ -344,7 +351,8 @@
           "429": {
             "$ref": "#/components/responses/RateLimited"
           }
-        }
+        },
+        "description": "Also allowed for a session waiting for the second factor."
       }
     },
     "/api/v1/identity/me": {
@@ -387,6 +395,31 @@
                         },
                         "session": {
                           "type": "object"
+                        },
+                        "platformRole": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "staffNeedsSecondFactor": {
+                          "type": "boolean",
+                          "description": "AwardWise staff whose session has not passed two-step verification have no staff powers."
+                        },
+                        "secondFactor": {
+                          "allOf": [
+                            {
+                              "$ref": "#/components/schemas/SecondFactorStatus"
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "sessionVerified": {
+                                  "type": "boolean"
+                                }
+                              }
+                            }
+                          ]
                         }
                       }
                     }
@@ -504,6 +537,11 @@
                     "type": "string",
                     "minLength": 12,
                     "maxLength": 256
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "Six digits from the authenticator app, or a recovery code. Required when two-step verification is on."
                   }
                 }
               }
@@ -13685,6 +13723,11 @@
                 "properties": {
                   "password": {
                     "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "Six digits from the authenticator app, or a recovery code. Required when two-step verification is on."
                   }
                 }
               }
@@ -13914,6 +13957,456 @@
           }
         },
         "x-awardwise-platform-permission": "operations.manage"
+      }
+    },
+    "/api/v1/identity/second-factor": {
+      "get": {
+        "tags": [
+          "identity"
+        ],
+        "operationId": "getSecondFactor",
+        "summary": "Two-step verification status",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SecondFactorStatus"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/second-factor/verify": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "operationId": "verifySecondFactor",
+        "summary": "Finish signing in with a code (replaces the pending session)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "Six digits from the authenticator app, or a recovery code (used up)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/SessionResult"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "method": {
+                              "type": "string",
+                              "enum": [
+                                "totp",
+                                "recovery"
+                              ]
+                            },
+                            "recoveryCodesLeft": {
+                              "type": "integer"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/second-factor/setup": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "operationId": "startSecondFactorSetup",
+        "summary": "Start setting up an authenticator app (needs the password)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "password"
+                ],
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "secret",
+                        "otpauthUri"
+                      ],
+                      "properties": {
+                        "secret": {
+                          "type": "string",
+                          "description": "Base32, for typing into the app. Shown only here."
+                        },
+                        "otpauthUri": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/second-factor/confirm": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "operationId": "confirmSecondFactorSetup",
+        "summary": "Turn on two-step verification with a first code; ends other sessions",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 40
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/RecoveryCodes"
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "csrfToken": {
+                              "type": "string"
+                            },
+                            "sessionExpiresAt": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/second-factor/recovery-codes": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "operationId": "replaceRecoveryCodes",
+        "summary": "Replace the recovery codes (the old ones stop working)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "Six digits from the authenticator app, or a recovery code. Required when two-step verification is on."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/RecoveryCodes"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/second-factor/disable": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "operationId": "disableSecondFactor",
+        "summary": "Turn off two-step verification (needs the password and a code)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "password",
+                  "code"
+                ],
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 40,
+                    "description": "Six digits from the authenticator app, or a recovery code. Required when two-step verification is on."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "enabled": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
       }
     }
   },
@@ -21632,6 +22125,70 @@
             "format": "date-time"
           }
         }
+      },
+      "SecondFactorPending": {
+        "type": "object",
+        "required": [
+          "secondFactorRequired",
+          "csrfToken",
+          "sessionExpiresAt"
+        ],
+        "description": "The password was right and the account has two-step verification: this short session can only finish signing in (POST /api/v1/identity/second-factor/verify) or sign out.",
+        "properties": {
+          "secondFactorRequired": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "csrfToken": {
+            "type": "string"
+          },
+          "sessionExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "SecondFactorStatus": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "enabledAt",
+          "recoveryCodesLeft"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "enabledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "recoveryCodesLeft": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "RecoveryCodes": {
+        "type": "object",
+        "required": [
+          "recoveryCodes"
+        ],
+        "properties": {
+          "recoveryCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4}$"
+            },
+            "description": "Shown once. Each works once."
+          }
+        }
       }
     },
     "responses": {
@@ -21714,6 +22271,16 @@
       },
       "ClassificationRefused": {
         "description": "The assessment could not be made without guessing (details.reason: facts_invalid, no_criteria, criteria_mismatch, version_not_in_effect, rule_set_not_in_effect).",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        }
+      },
+      "ServiceUnavailable": {
+        "description": "Not available on this server (a setting is missing).",
         "content": {
           "application/json": {
             "schema": {

@@ -16,6 +16,8 @@ const DOMAIN_SCHEMAS = ['app', 'identity', 'tenancy', 'workforce', 'audit', 'kb'
 /** Tables where the app role may DELETE, with the reason. Changing this list needs review. */
 const DELETE_ALLOWED = {
   'identity.auth_throttle': 'throttle counters are reset on successful login',
+  'identity.mfa_factors': 'turning two-step verification off or closing the account; own row only (RLS)',
+  'identity.mfa_recovery_codes': 'replacing recovery codes, turning two-step off, closing the account; own rows only (RLS)',
   'kb.classifications': 'draft content replacement; trigger blocks deletes outside drafts',
   'kb.clauses': 'draft content replacement; trigger blocks deletes outside drafts',
   'kb.cross_references': 'draft content replacement; trigger blocks deletes outside drafts',

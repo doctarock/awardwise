@@ -44,6 +44,12 @@ export const CONFIG_SCHEMA = {
   // scrypt cost parameter for new password hashes. Must be a power of two.
   PASSWORD_SCRYPT_N: { type: 'int', min: 1024, max: 1_048_576, default: 32_768 },
 
+  // Two-step verification (ADR-0032). The key encrypts authenticator secrets: 32 random bytes, base64.
+  MFA_ENCRYPTION_KEY: { type: 'string', secret: true },
+  MFA_ISSUER: { type: 'string', default: 'AwardWise' },
+  // AwardWise staff need it for any staff power. Only tests and local development may turn this off.
+  MFA_REQUIRE_STAFF: { type: 'bool', default: true },
+
   STORAGE_DRIVER: { type: 'enum', values: ['filesystem'], default: 'filesystem' },
   STORAGE_PATH: { type: 'string', default: './var/storage' },
   SOURCE_DOCUMENT_MAX_BYTES: { type: 'int', min: 1024, max: 200 * 1024 * 1024, default: 25 * 1024 * 1024 },
@@ -230,6 +236,12 @@ export function loadConfig(env = process.env, options = {}) {
     }
   }
   // The investigation service receives facts about employees: local only (ADR-0019).
+  if (out.MFA_ENCRYPTION_KEY !== undefined && !(/^[A-Za-z0-9+/]{43}=$/.test(out.MFA_ENCRYPTION_KEY) && Buffer.from(out.MFA_ENCRYPTION_KEY, 'base64').length === 32)) {
+    problems.push('MFA_ENCRYPTION_KEY must be 32 random bytes in base64 (44 characters)');
+  }
+  if (out.MFA_ISSUER !== undefined && !/^[A-Za-z0-9 ._-]{1,40}$/.test(out.MFA_ISSUER)) {
+    problems.push('MFA_ISSUER must be 1 to 40 letters, digits, spaces, dots, dashes or underscores');
+  }
   if (out.MONITOR_TOKEN !== undefined && out.MONITOR_TOKEN.length < 32) {
     problems.push('MONITOR_TOKEN must be at least 32 characters');
   }
@@ -243,6 +255,8 @@ export function loadConfig(env = process.env, options = {}) {
   }
 
   if (out.NODE_ENV === 'production') {
+    if (!out.MFA_ENCRYPTION_KEY) problems.push('MFA_ENCRYPTION_KEY (secret) is required when NODE_ENV=production');
+    if (!out.MFA_REQUIRE_STAFF) problems.push('MFA_REQUIRE_STAFF must be true when NODE_ENV=production');
     if (out.MAIL_DRIVER === 'file') {
       problems.push('MAIL_DRIVER must not be "file" when NODE_ENV=production (messages would be written to disk)');
     }

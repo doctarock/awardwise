@@ -113,6 +113,10 @@ function loginView() {
     guarded(async () => {
       const r = await api('POST', '/api/v1/identity/login', formData(form));
       csrf = r.data.csrfToken;
+      if (r.data.secondFactorRequired) {
+        show(h('section', {}, h('h1', {}, 'Two-step verification'), secondFactorStep(boot)));
+        return;
+      }
       await boot();
     });
   } },
@@ -1108,11 +1112,38 @@ async function route() {
   location.hash = '#/instruments';
 }
 
+
+/** The password was right; the account also needs a code (ADR-0032). */
+function secondFactorStep(onDone) {
+  const form = h('form', { class: 'grid' },
+    field('Code from your authenticator app, or a recovery code', 'code', { required: true, autocomplete: 'one-time-code', inputmode: 'numeric', maxlength: 20 }),
+    h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Continue'), h('a', { href: '/account/#/sign-in' }, 'Start again')));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    guarded(async () => {
+      const r = await api('POST', '/api/v1/identity/second-factor/verify', formData(form));
+      csrf = r.data.csrfToken;
+      await onDone();
+    });
+  });
+  return form;
+}
+
 async function boot() {
   try {
     const r = await api('GET', '/api/v1/identity/me');
     me = r.data.user;
     csrf = r.data.csrfToken;
+    if (r.data.staffNeedsSecondFactor || !r.data.platformRole) {
+      document.getElementById('nav').hidden = true;
+      show(h('section', {}, h('h1', {}, 'Staff pages'), r.data.staffNeedsSecondFactor
+        ? [h('p', {}, 'AwardWise staff pages need two-step verification.'),
+          h('p', {}, r.data.secondFactor.enabled
+            ? ['This session signed in before it was turned on. ', h('a', { href: '/account/#/sign-in' }, 'Sign in again'), '.']
+            : ['Turn it on in ', h('a', { href: '/account/#/account' }, 'your account'), ', then come back.'])]
+        : h('p', {}, 'This account is not an AwardWise staff account.')));
+      return;
+    }
     document.getElementById('whoami').textContent = me.email;
     document.getElementById('nav').hidden = false;
     refreshUnread();

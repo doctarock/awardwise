@@ -314,10 +314,15 @@ async function seedPayroll(owner) {
   }
 }
 
-/** Run fn as the application role with the given request context. */
-export function asContext(appPool, { userId, orgId } = {}, fn) {
+/**
+ * Run fn as the application role with the given request context. Staff
+ * powers apply unless `staffVerified: false` (as for a request whose session
+ * has not passed the second factor, ADR-0032).
+ */
+export function asContext(appPool, { userId, orgId, staffVerified = true } = {}, fn) {
   const settings = {};
   if (userId) settings['app.user_id'] = userId;
+  if (userId && staffVerified) settings['app.staff_verified'] = 'on';
   if (orgId) settings['app.organisation_id'] = orgId;
   return withTransaction(appPool, fn, { settings });
 }

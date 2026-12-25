@@ -2,11 +2,13 @@
  * /api/v1/identity — accounts, login, sessions.
  *
  * Login responses never reveal whether an email address is registered.
+ * With a second factor on (ADR-0032), the password alone gives a short
+ * session that can only finish signing in.
  * Attempts are throttled per email and per client IP using a shared,
  * database-backed counter.
  */
 import { withTransaction } from '#platform/db.js';
-import { AuthenticationError, NotFoundError, RateLimitedError, ValidationError } from '#platform/errors.js';
+import { AuthenticationError, ConflictError, NotFoundError, RateLimitedError, ValidationError } from '#platform/errors.js';
 import { serializeCookie } from '#platform/http/cookies.js';
 import { accepted, created, noContent, ok } from '#platform/http/responses.js';
 import { isUuid, validate } from '#platform/validation.js';
@@ -16,6 +18,10 @@ import {
   listSessions, registerUser, revokeSession, toUserDto, updateProfile,
 } from '#identity/service.js';
 import { closeAccount, previewClosure } from '#identity/closure.js';
+import {
+  confirmSetup, disableSecondFactor, hasSecondFactor, regenerateRecoveryCodes, requireSecondFactor,
+  secondFactorStatus, startSetup, verifySecondFactor,
+} from '#identity/mfa.js';
 import { issueEmailToken, resetPasswordWithToken, verifyEmailToken } from '#identity/email-tokens.js';
 import { csrfTokenFor, SESSION_COOKIE, throttleKey } from '#identity/tokens.js';
 import { listMyOrganisations, toOrganisationDto } from '#organisations/service.js';
@@ -31,6 +37,8 @@ export const LOGIN_LIMITS = {
   // Closing an account asks for the password again (ADR-0029)
   closePerUser: { windowSeconds: 15 * 60, max: 5 },
   redeemPerIp: { windowSeconds: 15 * 60, max: 30 },
+  // Codes from an authenticator app or recovery codes, and the password checks around them (ADR-0032)
+  secondFactorPerUser: { windowSeconds: 15 * 60, max: 10 },
 };
 
 const INVALID_LINK = 'This link is invalid, has already been used, or has expired. Ask for a new one.';
@@ -44,11 +52,16 @@ const LOGIN_SHAPE = {
   email: { type: 'email', required: true },
   password: { type: 'string', required: true, trim: false, max: 1024 },
 };
+const CODE_FIELD = { type: 'string', max: 40 };
 const PASSWORD_SHAPE = {
   currentPassword: { type: 'string', required: true, trim: false, max: 1024 },
   newPassword: { type: 'string', required: true, trim: false, max: 1024 },
+  code: CODE_FIELD,
 };
-const CLOSE_SHAPE = { password: { type: 'string', required: true, trim: false, max: 1024 } };
+const CLOSE_SHAPE = { password: { type: 'string', required: true, trim: false, max: 1024 }, code: CODE_FIELD };
+const CODE_SHAPE = { code: { ...CODE_FIELD, required: true } };
+const SETUP_SHAPE = { password: { type: 'string', required: true, trim: false, max: 1024 } };
+const DISABLE_SHAPE = { password: { type: 'string', required: true, trim: false, max: 1024 }, code: { ...CODE_FIELD, required: true } };
 const PROFILE_SHAPE = { displayName: { type: 'string', required: true, max: 200 } };
 const TOKEN_FIELD = { type: 'string', required: true, max: 100 };
 const VERIFY_SHAPE = { token: TOKEN_FIELD };
@@ -74,15 +87,19 @@ async function enforce(pool, key, limit) {
   if (!r.allowed) throw new RateLimitedError(r.retryAfterSeconds);
 }
 
-async function startSession(ctx, pool, userId) {
+async function startSession(ctx, pool, userId, secondFactor) {
   const { token, session } = await createSession(pool, userId, {
     idleMinutes: ctx.config.SESSION_IDLE_TIMEOUT_MINUTES,
     absoluteHours: ctx.config.SESSION_ABSOLUTE_TIMEOUT_HOURS,
     userAgent: ctx.req.headers['user-agent'],
     ip: ctx.ip,
+    secondFactor,
   });
   return { token, session, cookie: sessionCookie(ctx.config, token) };
 }
+
+/** Codes and the password checks around them are limited per person. */
+const throttleSecondFactor = (pool, ctx) => enforce(pool, throttleKey('mfa:user', ctx.user.id), LOGIN_LIMITS.secondFactorPerUser);
 
 export function registerIdentityRoutes(define, { pool, config }) {
   const scryptN = config.PASSWORD_SCRYPT_N;
@@ -120,6 +137,12 @@ export function registerIdentityRoutes(define, { pool, config }) {
         throw new AuthenticationError('The email address or password is incorrect.');
       }
       await clearThrottle(pool, emailKey);
+      const twoStep = await withTransaction(pool, (c) => hasSecondFactor(c, result.userId), { settings: { 'app.user_id': result.userId } });
+      if (twoStep) {
+        const { token, session, cookie } = await startSession(ctx, pool, result.userId, 'pending');
+        await recordAuditEvent(pool, { action: 'identity.login', actorUserId: result.userId, targetType: 'session', targetId: session.id, requestId: ctx.requestId, ip: ctx.ip, details: { secondFactor: 'pending' } });
+        return ok({ secondFactorRequired: true, csrfToken: csrfTokenFor(token), sessionExpiresAt: session.absolute_expires_at }, undefined, { 'set-cookie': cookie });
+      }
       const { token, session, cookie } = await startSession(ctx, pool, result.userId);
       const user = await withTransaction(pool, getCurrentUser, { settings: { 'app.user_id': result.userId } });
       await recordAuditEvent(pool, { action: 'identity.login', actorUserId: result.userId, targetType: 'session', targetId: session.id, requestId: ctx.requestId, ip: ctx.ip });
@@ -128,7 +151,7 @@ export function registerIdentityRoutes(define, { pool, config }) {
   });
 
   define({
-    method: 'POST', path: '/api/v1/identity/logout', auth: 'user',
+    method: 'POST', path: '/api/v1/identity/logout', auth: 'user', allowPending: true,
     handler: async (ctx) => {
       await revokeSession(ctx.db, ctx.session.sessionId, 'logout');
       await recordAuditEvent(ctx.db, { action: 'identity.logout', actorUserId: ctx.user.id, targetType: 'session', targetId: ctx.session.sessionId, requestId: ctx.requestId, ip: ctx.ip });
@@ -143,11 +166,16 @@ export function registerIdentityRoutes(define, { pool, config }) {
     handler: async (ctx) => {
       const user = await getCurrentUser(ctx.db);
       const orgs = await listMyOrganisations(ctx.db);
-      const { rows: [staff] } = await ctx.db.query('SELECT app.current_platform_role() AS role');
+      const { rows: [staff] } = await ctx.db.query(
+        'SELECT (SELECT role FROM identity.platform_admins WHERE user_id = app.current_user_id() AND revoked_at IS NULL) AS role, app.current_platform_role() IS NOT NULL AS active',
+      );
       return ok({
         user: toUserDto(user),
         organisations: orgs.map(toOrganisationDto),
         platformRole: staff.role,
+        // Staff without a verified second factor have no staff powers until they sign in with one.
+        staffNeedsSecondFactor: Boolean(staff.role) && !staff.active,
+        secondFactor: { ...(await secondFactorStatus(ctx.db)), sessionVerified: Boolean(ctx.session.secondFactorVerifiedAt) },
         csrfToken: csrfTokenFor(ctx.sessionToken),
         session: { id: ctx.session.sessionId, idleExpiresAt: ctx.session.idleExpiresAt, absoluteExpiresAt: ctx.session.absoluteExpiresAt },
       });
@@ -167,7 +195,9 @@ export function registerIdentityRoutes(define, { pool, config }) {
   define({
     method: 'POST', path: '/api/v1/identity/password', auth: 'user',
     handler: async (ctx) => {
-      const input = validate(await ctx.body(), PASSWORD_SHAPE);
+      await throttleSecondFactor(pool, ctx);
+      const { code, ...input } = validate(await ctx.body(), PASSWORD_SHAPE);
+      await requireSecondFactor(ctx.db, code, { config });
       const { revokedSessions } = await changePassword(ctx.db, { ...input, currentSessionId: ctx.session.sessionId }, { scryptN });
       await recordAuditEvent(ctx.db, { action: 'identity.password_changed', actorUserId: ctx.user.id, targetType: 'user', targetId: ctx.user.id, requestId: ctx.requestId, ip: ctx.ip, details: { revokedSessions } });
       return ok({ revokedSessions });
@@ -205,10 +235,91 @@ export function registerIdentityRoutes(define, { pool, config }) {
     method: 'POST', path: '/api/v1/identity/closure', auth: 'user',
     handler: async (ctx) => {
       await enforce(pool, throttleKey('close:user', ctx.user.id), LOGIN_LIMITS.closePerUser);
-      await closeAccount(ctx.db, validate(await ctx.body(), CLOSE_SHAPE));
+      await throttleSecondFactor(pool, ctx);
+      await closeAccount(ctx.db, validate(await ctx.body(), CLOSE_SHAPE), { config });
       // No address is recorded: closing has just removed the others.
       await recordAuditEvent(ctx.db, { action: 'identity.account_closed', actorUserId: ctx.user.id, targetType: 'user', targetId: ctx.user.id, requestId: ctx.requestId });
       return ok({ closed: true }, undefined, { 'set-cookie': clearedCookie(ctx.config) });
+    },
+  });
+
+  // ---------------------------------------------------------------- second factor (ADR-0032)
+
+  const S = '/api/v1/identity/second-factor';
+  const auditUser = (ctx, action, details, db = ctx.db) => recordAuditEvent(db, {
+    action, actorUserId: ctx.user.id, targetType: 'user', targetId: ctx.user.id, requestId: ctx.requestId, ip: ctx.ip, details,
+  });
+
+  define({
+    method: 'GET', path: S, auth: 'user',
+    handler: async (ctx) => ok(await secondFactorStatus(ctx.db)),
+  });
+
+  // Finish signing in. The session that passed only the password is replaced by a new one.
+  define({
+    method: 'POST', path: `${S}/verify`, auth: 'user', allowPending: true,
+    handler: async (ctx) => {
+      if (!ctx.session.secondFactorPending) throw new ConflictError('This session has already finished signing in.');
+      await throttleSecondFactor(pool, ctx);
+      const { code } = validate(await ctx.body(), CODE_SHAPE);
+      const result = await verifySecondFactor(ctx.db, code, { config });
+      if (!result?.method) {
+        // Recorded outside the transaction, which is about to roll back.
+        await auditUser(ctx, 'identity.second_factor_failed', { stage: 'sign_in' }, pool);
+        if (result) throw new ConflictError('Two-step verification is no longer on for this account. Sign in again.');
+        throw new ValidationError('That code is not right. Try the newest code from your app, or a recovery code.', [{ field: 'code', message: 'is not valid' }]);
+      }
+      await revokeSession(ctx.db, ctx.session.sessionId, 'second_factor');
+      const { token, session, cookie } = await startSession(ctx, pool, ctx.user.id, 'verified');
+      await auditUser(ctx, 'identity.second_factor_verified', { method: result.method, sessionId: session.id });
+      const user = await getCurrentUser(ctx.db);
+      const { recoveryCodesLeft } = await secondFactorStatus(ctx.db);
+      return ok({ user: toUserDto(user), csrfToken: csrfTokenFor(token), sessionExpiresAt: session.absolute_expires_at, method: result.method, recoveryCodesLeft }, undefined, { 'set-cookie': cookie });
+    },
+  });
+
+  define({
+    method: 'POST', path: `${S}/setup`, auth: 'user',
+    handler: async (ctx) => {
+      await throttleSecondFactor(pool, ctx);
+      const setup = await startSetup(ctx.db, validate(await ctx.body(), SETUP_SHAPE), { config, account: ctx.user.email });
+      await auditUser(ctx, 'identity.second_factor_setup_started');
+      return ok(setup);
+    },
+  });
+
+  // Turning it on ends every other session, and this one is replaced by a verified one.
+  define({
+    method: 'POST', path: `${S}/confirm`, auth: 'user',
+    handler: async (ctx) => {
+      await throttleSecondFactor(pool, ctx);
+      const { recoveryCodes } = await confirmSetup(ctx.db, validate(await ctx.body(), CODE_SHAPE), { config });
+      const { rowCount: endedSessions } = await ctx.db.query(
+        "UPDATE identity.sessions SET revoked_at = now(), revoked_reason = 'second_factor_changed' WHERE revoked_at IS NULL",
+      );
+      const { token, session, cookie } = await startSession(ctx, pool, ctx.user.id, 'verified');
+      await auditUser(ctx, 'identity.second_factor_enabled', { endedSessions: endedSessions - 1 });
+      return ok({ recoveryCodes, csrfToken: csrfTokenFor(token), sessionExpiresAt: session.absolute_expires_at }, undefined, { 'set-cookie': cookie });
+    },
+  });
+
+  define({
+    method: 'POST', path: `${S}/recovery-codes`, auth: 'user',
+    handler: async (ctx) => {
+      await throttleSecondFactor(pool, ctx);
+      const result = await regenerateRecoveryCodes(ctx.db, validate(await ctx.body(), CODE_SHAPE), { config });
+      await auditUser(ctx, 'identity.second_factor_recovery_codes_replaced');
+      return ok(result);
+    },
+  });
+
+  define({
+    method: 'POST', path: `${S}/disable`, auth: 'user',
+    handler: async (ctx) => {
+      await throttleSecondFactor(pool, ctx);
+      await disableSecondFactor(ctx.db, validate(await ctx.body(), DISABLE_SHAPE), { config });
+      await auditUser(ctx, 'identity.second_factor_disabled');
+      return ok({ enabled: false });
     },
   });
 
