@@ -14,4 +14,4 @@ Ingestion, scheduled assessments, payroll synchronisation and notifications need
 * No Redis/RabbitMQ to operate. Throughput is ample for expected load; revisit if measurements say otherwise.
 * Execution is at-least-once: **every handler must be idempotent.**
 * Dead jobs need an operator view (admin console, Milestone 003+).
-* Completed jobs accumulate; a retention job will prune old `succeeded` rows (Milestone 015). Because pruning removes idempotency keys, ingestion also deduplicates on content hash.
+* Completed jobs accumulate; a retention job will prune old `succeeded` rows (Milestone 015). Because pruning removes idempotency keys, ingestion also deduplicates on content hash. *(Done in [ADR-0033](0033-retention-limits.md): finished jobs and delivered events after 30 days.)*

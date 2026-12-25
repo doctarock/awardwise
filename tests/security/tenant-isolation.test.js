@@ -48,6 +48,7 @@ const SECURITY_DEFINER_ALLOWLIST = [
   'identity.verify_email',
   'kb.auto_publish',
   'kb.publish_generated_rule_set',
+  'platform.apply_retention',
   'tenancy.create_organisation',
   'workforce.accept_invitation',
 ];

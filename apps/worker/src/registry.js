@@ -14,6 +14,7 @@ import { createNotifyModule } from '#notify/module.js';
 import { createInvestigationsModule } from '#investigations/module.js';
 import { createComplianceModule } from '#compliance/module.js';
 import { createPersonalModule } from '#personal/module.js';
+import { createRetentionModule } from '#platform/retention.js';
 
 /** Platform-level handlers. `platform.noop` exists for smoke tests and operational checks. */
 const platformModule = {
@@ -28,7 +29,7 @@ const platformModule = {
  *   Modules that need configuration or storage are included only when given them.
  */
 export function defaultModules(deps = {}) {
-  const modules = [platformModule];
+  const modules = [platformModule, createRetentionModule()];
   if (deps.config && deps.storage) modules.push(createIngestModule(deps));
   if (deps.storage) modules.push(createPersonalModule(deps));
   if (deps.config) modules.push(createNotifyModule(deps));

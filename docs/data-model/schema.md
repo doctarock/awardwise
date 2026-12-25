@@ -89,11 +89,13 @@ erDiagram
 | Table | Key columns | Notes |
 |---|---|---|
 | `identity.users` | `id`, `email` (citext, unique), `email_verified_at`, `password_hash`, `status` (active/locked/deactivated), `created_at` | One AwardWise identity per person, independent of any employer. Password hashing: `scrypt` from `node:crypto` (memory-hard, no native dependency), parameters stored with the hash for upgrades |
-| `identity.sessions` | `id`, `user_id`, `token_hash` (SHA-256 of an opaque 256-bit token), `created_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `revoked_at`, `revoked_reason`, `user_agent`, `ip_address` (full address; see the [review](../security/review-2026-12.md#privacy-findings), P2), `mfa_pending`, `mfa_verified_at` | Server-side sessions in an HttpOnly, Secure, SameSite=Lax cookie. Revocation is immediate (row check per request). Token rotated on login and privilege change. A session that has passed only the password is `mfa_pending` for 10 minutes and can only finish signing in; finishing creates a new verified session |
+| `identity.sessions` | `id`, `user_id`, `token_hash` (SHA-256 of an opaque 256-bit token), `created_at`, `last_seen_at`, `idle_expires_at`, `absolute_expires_at`, `revoked_at`, `revoked_reason`, `user_agent`, `ip_address` (full address; the row is deleted 90 days after the session ends, ADR-0033), `mfa_pending`, `mfa_verified_at` | Server-side sessions in an HttpOnly, Secure, SameSite=Lax cookie. Revocation is immediate (row check per request). Token rotated on login and privilege change. A session that has passed only the password is `mfa_pending` for 10 minutes and can only finish signing in; finishing creates a new verified session |
 | `identity.mfa_factors` | `id`, `user_id` (unique), `kind` (totp; passkeys later), `secret_ciphertext`, `key_id`, `confirmed_at`, `last_used_step` | One authenticator per person. Secret encrypted by the application with `MFA_ENCRYPTION_KEY` (AES-256-GCM, bound to the user id). RLS: own row (ADR-0032, `0023_two_factor.sql`) |
 | `identity.mfa_recovery_codes` | `id`, `user_id`, `code_hash` (SHA-256), `used_at` | Ten single-use codes. RLS: own rows |
 | `identity.auth_throttle` | `key` (kind and SHA-256 of the email or address), `window_start`, `attempts` | Shared, Postgres-backed rate limiting for sign-in, registration, reset and link redemption |
 | `identity.email_tokens` | `id`, `user_id`, `purpose` (verify/reset), `email`, `token_hash`, `expires_at`, `used_at`, `revoked_at` | |
+
+> **Built in Milestone 015 (ADR-0033), `0024_retention.sql`:** `platform.apply_retention()` (SECURITY DEFINER, periods fixed in it) deletes ended sessions, expired email links and sent-email records after 90 days, throttle counters after a day, finished jobs and delivered outbox events after 30 days, and shortens audit addresses after 90 days. The worker runs it every 6 hours. Employee, employment and pay records and `audit.row_changes` are not touched.
 
 > **Built in Milestone 015 (ADR-0029), `0020_account_closure.sql`:** `identity.users.status` gains `closed` with `closed_at`; the row stays, without the person's address and usually without their name. `identity.close_account()` erases the person's rows in `identity`, `notify` and `personal`. `personal.evidence_shares.evidence_item_id` becomes null when its item is erased. Nothing can be added to `personal` for an account that is not active.
 
@@ -147,7 +149,7 @@ initiate a claim by organisation code; it still needs employer verification.
 
 | Table | Notes |
 |---|---|
-| `audit.events` | `id bigint`, `occurred_at`, `actor_user_id`, `actor_type` (user/system/admin), `organisation_id` (nullable), `action`, `target_type`, `target_id`, `request_id`, `ip_address` (full address), `details jsonb` (identifiers and changed field *names*, never sensitive values). App role: INSERT, SELECT only |
+| `audit.events` | `id bigint`, `occurred_at`, `actor_user_id`, `actor_type` (user/system/admin), `organisation_id` (nullable), `action`, `target_type`, `target_id`, `request_id`, `ip_address` (full address for 90 days, then shortened to /24 or /48, ADR-0033), `details jsonb` (identifiers and changed field *names*, never sensitive values). App role: INSERT, SELECT only |
 | `audit.record_access` *(not built)* | Who viewed which employee record and when (APP 11/12 support). Batched writes |
 
 ## Later milestones (outline)
