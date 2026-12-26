@@ -226,6 +226,11 @@ describe('payroll: read-only import, mapping and assessment', () => {
     assert.equal(dl.status, 200);
     assert.match(dl.headers.get('content-disposition'), /filename="pay-run-32.csv"/);
     assert.equal(Buffer.from(await dl.arrayBuffer()).toString('utf8'), csv, 'byte for byte');
+    // Stored encrypted (ADR-0034): the database holds no readable pay data.
+    const stored = (await q('SELECT body, body_ciphertext, key_id FROM payroll.raw_payloads WHERE sync_run_id = $1', [s.run1.id]))[0];
+    assert.equal(stored.body, null);
+    assert.match(stored.key_id, /^[0-9a-f]{16}$/);
+    assert.ok(!stored.body_ciphertext.includes(Buffer.from('SYNTHETIC Maker')));
     const audit = await q("SELECT details FROM audit.events WHERE organisation_id = $1 AND action = 'report.exported'", [orgId]);
     assert.equal(audit[0].details.report, 'payroll_raw_payload');
     assert.equal((await q("SELECT count(*)::int AS n FROM audit.events WHERE organisation_id = $1 AND action = 'payroll.imported'", [orgId]))[0].n, 1);

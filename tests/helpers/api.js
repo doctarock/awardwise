@@ -9,12 +9,14 @@ import { testUrls } from './db.js';
 
 /** SYNTHETIC: a fixed test-only key for authenticator secrets. */
 export const TEST_MFA_KEY = Buffer.alloc(32, 7).toString('base64');
+/** SYNTHETIC: a fixed test-only key for stored data (payroll uploads). */
+export const TEST_DATA_KEY = Buffer.alloc(32, 9).toString('base64');
 
 export async function startApi(pool, env = {}) {
   // Most suites sign staff in with a password only; the two-step suite turns the staff requirement on.
   const config = loadConfig({
     DATABASE_URL: testUrls().appUrl, NODE_ENV: 'test', PASSWORD_SCRYPT_N: '1024', RATE_LIMIT_MAX: '100000',
-    MFA_ENCRYPTION_KEY: TEST_MFA_KEY, MFA_REQUIRE_STAFF: 'false', ...env,
+    MFA_ENCRYPTION_KEY: TEST_MFA_KEY, MFA_REQUIRE_STAFF: 'false', DATA_ENCRYPTION_KEY: TEST_DATA_KEY, ...env,
   });
   const app = await createApp({ config, logger: createLogger({ level: 'silent' }), pool, expectedSchemaVersion: 1, version: 'test' });
   const server = createServer(app.handler);

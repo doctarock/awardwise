@@ -54,7 +54,7 @@ test('two-step verification settings (ADR-0032)', () => {
   for (const bad of ['short', Buffer.alloc(16, 1).toString('base64'), Buffer.alloc(33, 1).toString('base64')]) {
     assert.throws(() => loadConfig({ ...BASE, MFA_ENCRYPTION_KEY: bad }), /MFA_ENCRYPTION_KEY must be 32 random bytes/);
   }
-  const prod = { ...BASE, NODE_ENV: 'production', DATABASE_SSL: 'require', PUBLIC_BASE_URL: 'https://app.example.com', KB_ALLOW_SYNTHETIC: 'false', MFA_ENCRYPTION_KEY: key };
+  const prod = { ...BASE, NODE_ENV: 'production', DATABASE_SSL: 'require', PUBLIC_BASE_URL: 'https://app.example.com', KB_ALLOW_SYNTHETIC: 'false', MFA_ENCRYPTION_KEY: key, DATA_ENCRYPTION_KEY: 'CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=' };
   assert.ok(loadConfig(prod));
   assert.throws(() => loadConfig({ ...prod, MFA_REQUIRE_STAFF: 'false' }), /MFA_REQUIRE_STAFF must be true/);
 });
@@ -63,15 +63,16 @@ test('production requires database TLS, an https public URL and no synthetic leg
   assert.throws(
     () => loadConfig({ ...BASE, NODE_ENV: 'production', PUBLIC_BASE_URL: 'http://example.com' }),
     (err) => {
-      assert.equal(err.problems.length, 4);
+      assert.equal(err.problems.length, 5);
       assert.ok(err.problems.some((p) => p.startsWith('MFA_ENCRYPTION_KEY')));
+      assert.ok(err.problems.some((p) => p.startsWith('DATA_ENCRYPTION_KEY')));
       assert.ok(err.problems.some((p) => p.startsWith('DATABASE_SSL')));
       assert.ok(err.problems.some((p) => p.startsWith('PUBLIC_BASE_URL')));
       assert.ok(err.problems.some((p) => p.startsWith('KB_ALLOW_SYNTHETIC')));
       return true;
     },
   );
-  const c = loadConfig({ ...BASE, NODE_ENV: 'production', DATABASE_SSL: 'verify-full', PUBLIC_BASE_URL: 'https://app.example.com', KB_ALLOW_SYNTHETIC: 'false', MFA_ENCRYPTION_KEY: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=' });
+  const c = loadConfig({ ...BASE, NODE_ENV: 'production', DATABASE_SSL: 'verify-full', PUBLIC_BASE_URL: 'https://app.example.com', KB_ALLOW_SYNTHETIC: 'false', MFA_ENCRYPTION_KEY: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=', DATA_ENCRYPTION_KEY: 'CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=' });
   assert.equal(c.NODE_ENV, 'production');
 });
 

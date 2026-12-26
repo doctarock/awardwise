@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AwardWise API",
-    "version": "0.21.0",
+    "version": "0.22.0",
     "summary": "Australian employment awards and workplace compliance platform.",
     "description": "Versioned REST API. All successful responses use the envelope `{ \"data\": ..., \"meta\"?: ... }`; errors use `{ \"error\": { \"code\", \"message\", \"details\"?, \"requestId\" } }`. Every response carries an `x-request-id` header.\n\nAuthentication: a session cookie (`aw_session`, HttpOnly, SameSite=Lax) issued by register/login. Unsafe methods on authenticated routes require the `x-csrf-token` header (value returned by register, login and `GET /api/v1/identity/me`). Requests carrying an `Origin` header must be same-origin.\n\nTenant-scoped resources live under `/api/v1/organisations/{orgId}`. Callers who are not active members receive 404, not 403. Each operation lists the permission it needs in `x-awardwise-permission`.\n\nDates are `YYYY-MM-DD` strings. Lists that can grow without bound use cursor pagination (`limit`, `cursor`, `meta.page.nextCursor`).\n\nKnowledgebase: published legal information (`/api/v1/instruments…`) is readable by any signed-in user. Staff-only administration lives under `/api/v1/admin` (callers without a platform role receive 404). Money and percentages are decimal strings. The `x-awardwise-platform-permission` extension names the staff permission an admin operation needs."
   },
@@ -13242,7 +13242,7 @@
           }
         ],
         "x-awardwise-permission": "payroll.read",
-        "description": "Audited as report.exported.",
+        "description": "Audited as report.exported. Uploads are stored encrypted where the server has DATA_ENCRYPTION_KEY; one encrypted with a key the server does not have answers 503 encryption_key_missing.",
         "parameters": [
           {
             "name": "orgId",
@@ -13275,7 +13275,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The payload as received.",
+            "description": "The payload as received, decrypted if it is stored encrypted (ADR-0034).",
             "headers": {
               "content-disposition": {
                 "schema": {
@@ -13303,6 +13303,9 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }

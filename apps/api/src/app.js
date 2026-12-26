@@ -76,7 +76,7 @@ export async function createApp({ config, logger, pool, expectedSchemaVersion, v
   registerProgressionRoutes(define);
   registerPortalRoutes(define, { catalog });
   registerEmployeeRoutes(define);
-  registerPayrollRoutes(define, { catalog });
+  registerPayrollRoutes(define, { catalog, config });
   registerOperationsRoutes(define, { config });
 
   const rateLimiter = createRateLimiter({ windowMs: config.RATE_LIMIT_WINDOW_MS, max: config.RATE_LIMIT_MAX });

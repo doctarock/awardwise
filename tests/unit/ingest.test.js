@@ -207,7 +207,7 @@ test('config: ingestion defaults are closed, and production forbids insecure ret
   assert.equal(c.FWC_MAPD_SUBSCRIPTION_KEY, undefined);
   assert.throws(
     () => loadConfig({
-      ...baseEnv, NODE_ENV: 'production', DATABASE_SSL: 'require', PUBLIC_BASE_URL: 'https://awardwise.example', KB_ALLOW_SYNTHETIC: 'false', MFA_ENCRYPTION_KEY: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=',
+      ...baseEnv, NODE_ENV: 'production', DATABASE_SSL: 'require', PUBLIC_BASE_URL: 'https://awardwise.example', KB_ALLOW_SYNTHETIC: 'false', MFA_ENCRYPTION_KEY: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=', DATA_ENCRYPTION_KEY: 'CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=',
       INGEST_ALLOW_INSECURE_HTTP: 'true', FWC_MAPD_BASE_URL: 'http://api.fwc.gov.au',
     }),
     (err) => err.problems.length === 2 && err.problems.every((p) => /INGEST_ALLOW_INSECURE_HTTP|FWC_MAPD_BASE_URL/.test(p)),

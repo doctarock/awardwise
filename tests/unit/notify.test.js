@@ -198,7 +198,7 @@ describe('mail configuration and drivers', () => {
   });
 
   test('production refuses the file driver and unencrypted SMTP', () => {
-    const prod = { NODE_ENV: 'production', KB_ALLOW_SYNTHETIC: 'false', DATABASE_SSL: 'require', PUBLIC_BASE_URL: 'https://app.example.test', MAIL_FROM: 'no-reply@example.test', MFA_ENCRYPTION_KEY: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=' };
+    const prod = { NODE_ENV: 'production', KB_ALLOW_SYNTHETIC: 'false', DATABASE_SSL: 'require', PUBLIC_BASE_URL: 'https://app.example.test', MAIL_FROM: 'no-reply@example.test', MFA_ENCRYPTION_KEY: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=', DATA_ENCRYPTION_KEY: 'CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=' };
     assert.ok(problems({ ...prod, MAIL_DRIVER: 'file' }).some((p) => /must not be "file"/.test(p)));
     assert.ok(problems({ ...prod, MAIL_DRIVER: 'smtp', MAIL_SMTP_HOST: 'h', MAIL_SMTP_TLS: 'none' }).some((p) => /MAIL_SMTP_TLS must not be "none" when NODE_ENV=production/.test(p)));
     assert.deepEqual(problems({ ...prod, MAIL_DRIVER: 'smtp', MAIL_SMTP_HOST: 'h' }), []);

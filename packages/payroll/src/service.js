@@ -7,7 +7,9 @@
  * A later import of the same pay run (same identifier) moves the pay run to
  * the newer rows; the earlier rows, and the exact file they came from, stay.
  */
+import { createHash } from 'node:crypto';
 import { ConflictError, NotFoundError, ValidationError } from '#platform/errors.js';
+import { decrypt, encrypt } from '#platform/encryption.js';
 import { add, dec, isNegative, isZero, sum, toFixed } from '#rules/decimal.js';
 import { PAY_CATEGORIES } from '#compliance/reconcile.js';
 import { planPayrollImport } from './csv-import.js';
@@ -107,7 +109,11 @@ export async function discover(c, organisationId, id, deps = {}) {
  * Import a CSV file into a connection (or check it, with dryRun).
  * @param {{ kind: 'pay_lines'|'timesheets', csv: string, filename?: string, mapping?: object, period?: object, dryRun?: boolean }} input
  */
-export async function importCsv(c, organisationId, connectionId, input) {
+/**
+ * @param {{ keys?: ReturnType<typeof import('#platform/encryption.js').dataKeys> }} [opts]
+ *   With keys, the file is stored encrypted (ADR-0034).
+ */
+export async function importCsv(c, organisationId, connectionId, input, { keys = null } = {}) {
   const conn = activeOnly(await lockConnection(c, organisationId, connectionId));
   if (conn.provider !== 'csv') throw new ConflictError('Files are imported into a CSV connection.');
   const capability = input.kind === 'pay_lines' ? 'pay_lines' : 'timesheets';
@@ -166,9 +172,10 @@ export async function importCsv(c, organisationId, connectionId, input) {
 
   // Write: the run, the exact file, codes, matches, pay runs, rows; then finish the run.
   const run = (await c.query('INSERT INTO payroll.sync_runs (organisation_id, connection_id, kind) VALUES ($1, $2, $3) RETURNING id', [organisationId, connectionId, SYNC_KIND[input.kind]])).rows[0];
-  const payload = (await c.query(
-    'INSERT INTO payroll.raw_payloads (organisation_id, sync_run_id, ordinal, source, media_type, body) VALUES ($1, $2, 0, $3, $4, $5) RETURNING id, sha256, byte_size',
-    [organisationId, run.id, (input.filename || `${input.kind}.csv`).slice(0, 500), 'text/csv; charset=utf-8', Buffer.from(input.csv, 'utf8')])).rows[0];
+  const payload = await storeRawPayload(c, keys, {
+    organisationId, syncRunId: run.id, ordinal: 0,
+    source: (input.filename || `${input.kind}.csv`).slice(0, 500), mediaType: 'text/csv; charset=utf-8', body: Buffer.from(input.csv, 'utf8'),
+  });
 
   for (const code of newCodes) {
     await c.query('INSERT INTO payroll.pay_codes (organisation_id, connection_id, code, name, first_seen_sync_run_id) VALUES ($1, $2, $3, $4, $5)',
@@ -282,12 +289,37 @@ export async function getSyncRun(c, organisationId, id) {
   return toSyncRunDto(r);
 }
 
+const sha256Hex = (bytes) => createHash('sha256').update(bytes).digest('hex');
+export const rawPayloadContext = (organisationId, syncRunId, ordinal) => `payroll-upload:${organisationId}:${syncRunId}:${ordinal}`;
+
+/** Store what a sync run received: encrypted when there is a key (ADR-0034), hashed either way. */
+export async function storeRawPayload(c, keys, { organisationId, syncRunId, ordinal, source, mediaType, body }) {
+  if (!keys) {
+    return (await c.query(
+      'INSERT INTO payroll.raw_payloads (organisation_id, sync_run_id, ordinal, source, media_type, body) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, sha256, byte_size',
+      [organisationId, syncRunId, ordinal, source, mediaType, body])).rows[0];
+  }
+  const { ciphertext, keyId } = encrypt(body, rawPayloadContext(organisationId, syncRunId, ordinal), keys);
+  return (await c.query(
+    `INSERT INTO payroll.raw_payloads (organisation_id, sync_run_id, ordinal, source, media_type, body_ciphertext, key_id, byte_size, sha256)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, sha256, byte_size`,
+    [organisationId, syncRunId, ordinal, source, mediaType, ciphertext, keyId, body.length, sha256Hex(body)])).rows[0];
+}
+
+/** The bytes of a stored payload row, decrypted and checked against the recorded hash. */
+export function rawPayloadBody(row, keys) {
+  const body = row.body ?? decrypt(row.body_ciphertext, row.key_id, rawPayloadContext(row.organisation_id, row.sync_run_id, row.ordinal), keys);
+  if (sha256Hex(body) !== row.sha256) throw new Error('A stored payroll upload does not match its recorded hash.');
+  return body;
+}
+
 /** The exact bytes a sync run received. */
-export async function getRawPayload(c, organisationId, syncRunId, ordinal) {
-  const p = (await c.query('SELECT source, media_type, body, sha256 FROM payroll.raw_payloads WHERE organisation_id = $1 AND sync_run_id = $2 AND ordinal = $3',
+export async function getRawPayload(c, organisationId, syncRunId, ordinal, { keys = null } = {}) {
+  const p = (await c.query(
+    'SELECT organisation_id, sync_run_id, ordinal, source, media_type, body, body_ciphertext, key_id, sha256 FROM payroll.raw_payloads WHERE organisation_id = $1 AND sync_run_id = $2 AND ordinal = $3',
     [organisationId, syncRunId, ordinal])).rows[0];
   if (!p) throw new NotFoundError();
-  return { source: p.source, mediaType: p.media_type, body: p.body, sha256: p.sha256 };
+  return { source: p.source, mediaType: p.media_type, body: rawPayloadBody(p, keys), sha256: p.sha256 };
 }
 
 // ------------------------------------------------------------------ pay codes and employee matches

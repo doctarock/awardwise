@@ -58,6 +58,10 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 Staff pages need it: a staff account must turn it on and sign in with a code before `/admin/` opens. On a development machine you can set `MFA_REQUIRE_STAFF=false` instead (refused in production). Someone who has lost their phone and recovery codes can be reset with `npm run platform-admin -- reset-second-factor someone@example.test`. See [ADR-0032](../decisions/0032-two-step-verification.md).
 
+## Encrypted payroll uploads
+
+Set `DATA_ENCRYPTION_KEY` in `.env` (made the same way) to store payroll uploads encrypted, as production does. Without it they are stored as plain bytes. Uploads stored before the key was set, or under a previous key listed in `DATA_ENCRYPTION_PREVIOUS_KEYS`, are encrypted with `npm run platform-admin -- encrypt-stored-data`. See [ADR-0034](../decisions/0034-encryption-at-rest.md).
+
 ## Staff (platform administrator) roles
 
 The knowledgebase admin console is at http://localhost:3000/admin/. Staff roles are granted only by an operator with schema-owner credentials:

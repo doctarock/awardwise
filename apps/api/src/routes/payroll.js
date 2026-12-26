@@ -28,6 +28,7 @@ import { recordAuditEvent } from '#audit/service.js';
 import { PERMISSIONS as P } from '#organisations/permissions.js';
 import * as compliance from '#compliance/service.js';
 import * as payroll from '#payroll/service.js';
+import { dataKeys } from '#platform/encryption.js';
 import { FIELDS, IMPORT_KINDS } from '#payroll/csv-import.js';
 
 const id = (v) => {
@@ -52,7 +53,8 @@ function periodOf(raw) {
   return validate(raw, { start: { type: 'string', required: true, max: 20 }, end: { type: 'string', required: true, max: 20 }, paymentDate: { type: 'string', nullable: true, max: 20 } });
 }
 
-export function registerPayrollRoutes(define, { catalog }) {
+export function registerPayrollRoutes(define, { catalog, config }) {
+  const keys = dataKeys(config);
   const org = '/api/v1/organisations/:orgId';
   const base = `${org}/payroll`;
   const can = (ctx, permission) => catalog.has(ctx.membership.role_key, permission);
@@ -125,7 +127,7 @@ export function registerPayrollRoutes(define, { catalog }) {
       });
       const r = await payroll.importCsv(ctx.db, ctx.organisationId, id(ctx.params.connectionId), {
         ...input, mapping: mappingOf(input.kind, mapping), period: periodOf(period),
-      });
+      }, { keys });
       if (input.dryRun) return ok(r);
       await audit(ctx, 'payroll.imported', 'payroll_sync_run', r.syncRun.id, { kind: input.kind, rows: r.rows, sha256: r.rawPayload.sha256 });
       return created(r);
@@ -196,7 +198,7 @@ export function registerPayrollRoutes(define, { catalog }) {
     handler: async (ctx) => {
       const ordinal = Number(ctx.params.ordinal);
       if (!/^\d{1,6}$/.test(ctx.params.ordinal)) throw new NotFoundError();
-      const p = await payroll.getRawPayload(ctx.db, ctx.organisationId, id(ctx.params.syncRunId), ordinal);
+      const p = await payroll.getRawPayload(ctx.db, ctx.organisationId, id(ctx.params.syncRunId), ordinal, { keys });
       await audit(ctx, 'report.exported', 'payroll_sync_run', ctx.params.syncRunId, { report: 'payroll_raw_payload', ordinal, sha256: p.sha256 });
       return attachment(p.body, p.mediaType, p.source.split(/[\\/]/).pop() || 'payload');
     },

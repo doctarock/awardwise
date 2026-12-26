@@ -5,6 +5,8 @@
  *   node scripts/platform-admin.js grant <email> <kb_editor|kb_publisher|platform_admin>
  *   node scripts/platform-admin.js revoke <email>
  *   node scripts/platform-admin.js reset-second-factor <email>   (lost phone and recovery codes, ADR-0032)
+ *   node scripts/platform-admin.js encrypt-stored-data            (payroll uploads: encrypt old rows, or
+ *                                                                 re-encrypt after a key change, ADR-0034)
  *
  * Deliberately NOT exposed through the API: staff roles are granted by an
  * operator with schema-owner credentials (MIGRATION_DATABASE_URL), and every
@@ -13,15 +15,17 @@
 import { ConfigError, loadConfig } from '#platform/config.js';
 import { createPool } from '#platform/db.js';
 import { PLATFORM_ROLES } from '#knowledgebase/platform-roles.js';
+import { dataKeys } from '#platform/encryption.js';
+import { encryptStoredPayloads } from '#payroll/encrypt-stored.js';
 
 const [command, email, role] = process.argv.slice(2);
 const usage = () => {
-  process.stderr.write('Usage: platform-admin.js list | grant <email> <role> | revoke <email> | reset-second-factor <email>\n');
+  process.stderr.write('Usage: platform-admin.js list | grant <email> <role> | revoke <email> | reset-second-factor <email> | encrypt-stored-data\n');
   process.stderr.write(`Roles: ${PLATFORM_ROLES.join(', ')}\n`);
   process.exit(64);
 };
-if (!['list', 'grant', 'revoke', 'reset-second-factor'].includes(command)) usage();
-if (command !== 'list' && !email) usage();
+if (!['list', 'grant', 'revoke', 'reset-second-factor', 'encrypt-stored-data'].includes(command)) usage();
+if (!['list', 'encrypt-stored-data'].includes(command) && !email) usage();
 if (command === 'grant' && !PLATFORM_ROLES.includes(role)) usage();
 
 let config;
@@ -37,7 +41,13 @@ try {
 
 const pool = createPool({ connectionString: config.MIGRATION_DATABASE_URL, ssl: config.DATABASE_SSL, max: 1, applicationName: 'awardwise-platform-admin' });
 try {
-  if (command === 'list') {
+  if (command === 'encrypt-stored-data') {
+    const keys = dataKeys(config);
+    if (!keys) throw new Error('Set DATA_ENCRYPTION_KEY first (and DATA_ENCRYPTION_PREVIOUS_KEYS if the key was changed).');
+    const r = await encryptStoredPayloads(pool, keys);
+    process.stdout.write(`Encrypted ${r.encrypted} payroll upload(s) and re-encrypted ${r.reencrypted} under key ${keys.current.id}. ${r.remaining} left.\n`);
+    if (r.remaining === 0) process.stdout.write('Previous keys are no longer needed for payroll uploads; keep them as long as backups made with them.\n');
+  } else if (command === 'list') {
     const { rows } = await pool.query(
       `SELECT u.email, pa.role, pa.granted_at, pa.revoked_at
          FROM identity.platform_admins pa JOIN identity.users u ON u.id = pa.user_id ORDER BY u.email`,

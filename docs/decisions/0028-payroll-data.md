@@ -110,4 +110,4 @@ Downloading a raw payload is audited as `report.exported`. Imports, mappings, ma
   * break minutes without times cannot be imported;
   * leave and other non-worked paid time are not modelled. Map such codes as `excluded`, or `unitemised` if they should count toward pay;
   * a change of employment type within a pay run is not detected (as ADR-0020);
-  * payroll rows are kept indefinitely; deletion and retention are Milestone 015. *(ADR-0033 keeps them: they are employee records, kept at least 7 years; deleting them goes with deleting an organisation.)*
+  * payroll rows are kept indefinitely; deletion and retention are Milestone 015. *(ADR-0033 keeps them: they are employee records, kept at least 7 years; deleting them goes with deleting an organisation.)* *(Uploads are encrypted at rest since [ADR-0034](0034-encryption-at-rest.md).)*

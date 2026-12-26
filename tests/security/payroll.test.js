@@ -41,15 +41,18 @@ after(async () => {
 });
 
 describe('raw payloads', () => {
-  test('the database computes the hash and size; they cannot be supplied', async () => {
+  test('the database computes the hash and size of a plain payload; supplied ones are replaced', async () => {
     const r = (await rows(A, 'SELECT sha256, byte_size, convert_from(body, \'UTF8\') AS text FROM payroll.raw_payloads WHERE id = $1', [IDS.rawPayloadA]))[0];
     assert.equal(r.text, 'SYNTHETIC');
     assert.equal(r.sha256, createHash('sha256').update('SYNTHETIC').digest('hex'));
     assert.equal(r.byte_size, 9);
-    assert.equal(await code(asContext(app, A, async (c) => {
+    // An encrypted payload must carry its hash (ADR-0034), so the column can be written; for a plain one the database's own wins.
+    const supplied = await asContext(app, A, async (c) => {
       const { run } = await runningImport(c);
-      await c.query("INSERT INTO payroll.raw_payloads (organisation_id, sync_run_id, ordinal, source, media_type, body, sha256) VALUES ($1, $2, 1, 'y', 'text/csv', 'x', repeat('0', 64))", [IDS.orgA, run.id]);
-    })), '42501');
+      return (await c.query("INSERT INTO payroll.raw_payloads (organisation_id, sync_run_id, ordinal, source, media_type, body, sha256, byte_size) VALUES ($1, $2, 1, 'y', 'text/csv', 'x', repeat('0', 64), 99) RETURNING sha256, byte_size", [IDS.orgA, run.id])).rows[0];
+    });
+    assert.equal(supplied.sha256, createHash('sha256').update('x').digest('hex'));
+    assert.equal(supplied.byte_size, 1);
   });
 
   test('a payload never changes, even for the schema owner, and is added only while its run is running', async () => {
@@ -57,6 +60,41 @@ describe('raw payloads', () => {
     assert.equal(await code(asOwner("UPDATE payroll.raw_payloads SET body = convert_to('changed', 'UTF8') WHERE id = $1", [IDS.rawPayloadA])), '55000');
     assert.equal(await code(asContext(app, A, (c) => c.query("INSERT INTO payroll.raw_payloads (organisation_id, sync_run_id, ordinal, source, media_type, body) VALUES ($1, $2, 5, 'late.csv', 'text/csv', 'x')",
       [IDS.orgA, IDS.syncRunA]))), '55000', 'the run has finished');
+  });
+});
+
+describe('encrypted payloads (ADR-0034)', () => {
+  const cipher = (n) => `decode(repeat('ab', ${n + 29}), 'hex')`;
+  const insertEncrypted = (c, runId, ordinal, extra = '', size = 3) => c.query(
+    `INSERT INTO payroll.raw_payloads (organisation_id, sync_run_id, ordinal, source, media_type, body_ciphertext, key_id, byte_size, sha256${extra ? ', body' : ''})
+     VALUES ($1, $2, $3, 'e.csv', 'text/csv', ${cipher(3)}, repeat('a', 16), ${size}, repeat('1', 64)${extra}) RETURNING *`, [IDS.orgA, runId, ordinal]);
+
+  test('an encrypted payload keeps the supplied hash and needs a size that matches its ciphertext', async () => {
+    const row = await asContext(app, A, async (c) => {
+      const { run } = await runningImport(c);
+      return (await insertEncrypted(c, run.id, 1)).rows[0];
+    });
+    assert.equal(row.body, null);
+    assert.equal(row.sha256, '1'.repeat(64));
+    assert.equal(row.byte_size, 3);
+    assert.equal(await code(asContext(app, A, async (c) => insertEncrypted(c, (await runningImport(c)).run.id, 1, '', 4))), '22023');
+    assert.equal(await code(asContext(app, A, async (c) => insertEncrypted(c, (await runningImport(c)).run.id, 1, ", 'x'"))), '23514', 'not both plain and encrypted');
+    assert.equal(await code(asContext(app, A, async (c) => {
+      const { run } = await runningImport(c);
+      await c.query(`INSERT INTO payroll.raw_payloads (organisation_id, sync_run_id, ordinal, source, media_type, body_ciphertext, byte_size, sha256) VALUES ($1, $2, 1, 'e', 'text/csv', ${cipher(3)}, 3, repeat('1', 64))`, [IDS.orgA, run.id]);
+    })), '23514', 'ciphertext needs its key id');
+  });
+
+  test('only the schema owner may encrypt a stored payload, and nothing else about it may change', async () => {
+    const plain = await asContext(app, A, async (c) => (await runningImport(c)).payload);
+    const enc = (set) => asOwner(`UPDATE payroll.raw_payloads SET body = NULL, body_ciphertext = ${cipher(plain.byte_size)}, key_id = repeat('b', 16)${set} WHERE id = $1`, [plain.id]);
+    assert.equal(await code(asContext(app, A, (c) => c.query(`UPDATE payroll.raw_payloads SET body = NULL, body_ciphertext = ${cipher(3)}, key_id = repeat('b', 16) WHERE id = $1`, [plain.id]))), '42501');
+    assert.equal(await code(enc(", sha256 = repeat('2', 64)")), '55000', 'the hash stays');
+    assert.equal(await code(enc(", source = 'other.csv'")), '55000', 'the description stays');
+    assert.equal(await code(enc('')), null, 'encrypting is allowed');
+    assert.equal(await code(asOwner("UPDATE payroll.raw_payloads SET body = convert_to('a,b', 'UTF8'), body_ciphertext = NULL, key_id = NULL WHERE id = $1", [plain.id])), '55000', 'never back to plain');
+    assert.equal(await code(asOwner(`UPDATE payroll.raw_payloads SET body_ciphertext = ${cipher(plain.byte_size)} WHERE id = $1`, [plain.id])), '55000', 'only under a different key');
+    assert.equal(await code(asOwner(`UPDATE payroll.raw_payloads SET body_ciphertext = ${cipher(plain.byte_size)}, key_id = repeat('c', 16) WHERE id = $1`, [plain.id])), null, 'a newer key is allowed');
   });
 });
 

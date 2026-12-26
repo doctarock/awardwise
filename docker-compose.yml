@@ -43,6 +43,8 @@ services:
       # Turns on /health/checks for an uptime monitor (docs/operations/monitoring.md).
       MONITOR_TOKEN: ${MONITOR_TOKEN:-}
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:-}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:-}
+      DATA_ENCRYPTION_PREVIOUS_KEYS: ${DATA_ENCRYPTION_PREVIOUS_KEYS:-}
     healthcheck:
       disable: true
     depends_on:

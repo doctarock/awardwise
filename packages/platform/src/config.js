@@ -50,6 +50,11 @@ export const CONFIG_SCHEMA = {
   // AwardWise staff need it for any staff power. Only tests and local development may turn this off.
   MFA_REQUIRE_STAFF: { type: 'bool', default: true },
 
+  // Encryption of stored data (ADR-0034): payroll uploads. 32 random bytes, base64. Previous keys
+  // (comma-separated) still decrypt, until `platform-admin encrypt-stored-data` has re-encrypted.
+  DATA_ENCRYPTION_KEY: { type: 'string', secret: true },
+  DATA_ENCRYPTION_PREVIOUS_KEYS: { type: 'list', secret: true, default: [] },
+
   STORAGE_DRIVER: { type: 'enum', values: ['filesystem'], default: 'filesystem' },
   STORAGE_PATH: { type: 'string', default: './var/storage' },
   SOURCE_DOCUMENT_MAX_BYTES: { type: 'int', min: 1024, max: 200 * 1024 * 1024, default: 25 * 1024 * 1024 },
@@ -239,6 +244,14 @@ export function loadConfig(env = process.env, options = {}) {
   if (out.MFA_ENCRYPTION_KEY !== undefined && !(/^[A-Za-z0-9+/]{43}=$/.test(out.MFA_ENCRYPTION_KEY) && Buffer.from(out.MFA_ENCRYPTION_KEY, 'base64').length === 32)) {
     problems.push('MFA_ENCRYPTION_KEY must be 32 random bytes in base64 (44 characters)');
   }
+  for (const [name, values] of [['DATA_ENCRYPTION_KEY', out.DATA_ENCRYPTION_KEY === undefined ? [] : [out.DATA_ENCRYPTION_KEY]], ['DATA_ENCRYPTION_PREVIOUS_KEYS', out.DATA_ENCRYPTION_PREVIOUS_KEYS ?? []]]) {
+    if (values.some((v) => !(/^[A-Za-z0-9+/]{43}=$/.test(v) && Buffer.from(v, 'base64').length === 32))) {
+      problems.push(`${name} must be 32 random bytes in base64 (44 characters)`);
+    }
+  }
+  if (out.DATA_ENCRYPTION_PREVIOUS_KEYS?.length && !out.DATA_ENCRYPTION_KEY) {
+    problems.push('DATA_ENCRYPTION_PREVIOUS_KEYS needs DATA_ENCRYPTION_KEY');
+  }
   if (out.MFA_ISSUER !== undefined && !/^[A-Za-z0-9 ._-]{1,40}$/.test(out.MFA_ISSUER)) {
     problems.push('MFA_ISSUER must be 1 to 40 letters, digits, spaces, dots, dashes or underscores');
   }
@@ -256,6 +269,7 @@ export function loadConfig(env = process.env, options = {}) {
 
   if (out.NODE_ENV === 'production') {
     if (!out.MFA_ENCRYPTION_KEY) problems.push('MFA_ENCRYPTION_KEY (secret) is required when NODE_ENV=production');
+    if (!out.DATA_ENCRYPTION_KEY) problems.push('DATA_ENCRYPTION_KEY (secret) is required when NODE_ENV=production');
     if (!out.MFA_REQUIRE_STAFF) problems.push('MFA_REQUIRE_STAFF must be true when NODE_ENV=production');
     if (out.MAIL_DRIVER === 'file') {
       problems.push('MAIL_DRIVER must not be "file" when NODE_ENV=production (messages would be written to disk)');
