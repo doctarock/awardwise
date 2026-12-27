@@ -230,3 +230,39 @@ describe('personal records and evidence shares', () => {
     }
   });
 });
+
+describe('encrypted evidence files (ADR-0034)', () => {
+  const person = IDS.personA;
+  const KID = 'ab12cd34ef56ab78';
+  const STORED = 'f'.repeat(64);
+  const insert = (id, extra = {}) => as(person, (c) => c.query(
+    `INSERT INTO personal.evidence_items (id, user_id, description, media_type, byte_size, sha256, storage_key, key_id, stored_sha256)
+     VALUES ($1, $2, 'SYNTHETIC encrypted', 'text/plain', 5, repeat('d', 64), $3, $4, $5)`,
+    [id, person, extra.storageKey ?? `evidence/${person}/${id}${extra.keyId === null ? '' : `.${extra.keyId ?? KID}`}`,
+      extra.keyId === undefined ? KID : extra.keyId, extra.stored === undefined ? STORED : extra.stored],
+  ));
+
+  test('the stored name, the key and the stored hash go together, and name the owner and item', async () => {
+    await insert('70000000-0000-4000-8000-0000000000e1');
+    assert.equal(await deniedCode(insert('70000000-0000-4000-8000-0000000000e2', { stored: null })), '23514', 'key without stored hash');
+    assert.equal(await deniedCode(insert('70000000-0000-4000-8000-0000000000e3', { keyId: null })), '23514', 'stored hash without key');
+    assert.equal(await deniedCode(insert('70000000-0000-4000-8000-0000000000e4', {
+      storageKey: `evidence/${person}/70000000-0000-4000-8000-0000000000e1.${KID}`,
+    })), '23514', 'another item\'s name');
+    assert.equal(await deniedCode(insert('70000000-0000-4000-8000-0000000000e5', {
+      storageKey: `evidence/${person}/70000000-0000-4000-8000-0000000000e5`,
+    })), '23514', 'an encrypted file under the plain name');
+  });
+
+  test('only the schema owner can move a file to ciphertext under another key; nothing describing it changes', async () => {
+    const id = '70000000-0000-4000-8000-0000000000e1';
+    assert.equal(await deniedCode(as(person, (c) => c.query('UPDATE personal.evidence_items SET key_id = NULL WHERE id = $1', [id]))), '42501', 'not the application');
+    const update = (set, params = []) => deniedCode(owner.query(`UPDATE personal.evidence_items SET ${set} WHERE id = $1`, [id, ...params]));
+    assert.equal(await update("sha256 = repeat('e', 64)"), '55000', 'what was uploaded never changes');
+    assert.equal(await update('byte_size = 6'), '55000');
+    assert.equal(await update("stored_sha256 = repeat('0', 64)"), '55000', 'a new object needs a new key');
+    assert.equal(await update('storage_key = $2, key_id = NULL, stored_sha256 = NULL', [`evidence/${person}/${id}`]), '55000', 'never back to plain');
+    const next = '0123456789abcdef';
+    assert.equal(await update('storage_key = $2, key_id = $3, stored_sha256 = $4', [`evidence/${person}/${id}.${next}`, next, '1'.repeat(64)]), null);
+  });
+});

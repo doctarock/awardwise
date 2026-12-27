@@ -12,7 +12,7 @@ It does **not** hold:
 
 ## Setting up
 1. Make a key: `npm run backup -- key`. Set it as `BACKUP_ENCRYPTION_KEY`.
-2. **Keep a copy of the key somewhere else**, such as a password manager. Without it the backups cannot be read by anyone. Keep `MFA_ENCRYPTION_KEY` the same way: a restored database needs it, or nobody can sign in with an authenticator app (ADR-0032). Keep `DATA_ENCRYPTION_KEY` the same way, and any previous one as long as backups made with it: without it the payroll uploads in a backup cannot be read (ADR-0034).
+2. **Keep a copy of the key somewhere else**, such as a password manager. Without it the backups cannot be read by anyone. Keep `MFA_ENCRYPTION_KEY` the same way: a restored database needs it, or nobody can sign in with an authenticator app (ADR-0032). Keep `DATA_ENCRYPTION_KEY` the same way, and any previous one as long as backups made with it: without it the payroll uploads and evidence files in a backup cannot be read (ADR-0034). Evidence files are backed up as they are stored, encrypted, and checked against the hash of what is stored, so making and checking a backup needs only the backup key.
 3. Set `BACKUP_PATH` to a place that survives losing the machine: a mounted network or cloud volume, or a folder that another tool copies away. AwardWise does not copy backups off the machine itself.
 4. Make sure `pg_dump` and `pg_restore` **version 16** can be found: on the PATH, in `PG_TOOLS_PATH`, or in a running container named by `PG_TOOLS_CONTAINER`.
 5. Run `npm run backup -- create` once a day from a scheduler, with `MIGRATION_DATABASE_URL` set (a dump needs the schema owner).

@@ -5,8 +5,8 @@
  *   node scripts/platform-admin.js grant <email> <kb_editor|kb_publisher|platform_admin>
  *   node scripts/platform-admin.js revoke <email>
  *   node scripts/platform-admin.js reset-second-factor <email>   (lost phone and recovery codes, ADR-0032)
- *   node scripts/platform-admin.js encrypt-stored-data            (payroll uploads: encrypt old rows, or
- *                                                                 re-encrypt after a key change, ADR-0034)
+ *   node scripts/platform-admin.js encrypt-stored-data            (payroll uploads and evidence files: encrypt
+ *                                                                 old ones, or re-encrypt after a key change, ADR-0034)
  *
  * Deliberately NOT exposed through the API: staff roles are granted by an
  * operator with schema-owner credentials (MIGRATION_DATABASE_URL), and every
@@ -16,7 +16,9 @@ import { ConfigError, loadConfig } from '#platform/config.js';
 import { createPool } from '#platform/db.js';
 import { PLATFORM_ROLES } from '#knowledgebase/platform-roles.js';
 import { dataKeys } from '#platform/encryption.js';
+import { createStorage } from '#platform/storage.js';
 import { encryptStoredPayloads } from '#payroll/encrypt-stored.js';
+import { encryptStoredEvidence } from '#personal/encrypt-stored.js';
 
 const [command, email, role] = process.argv.slice(2);
 const usage = () => {
@@ -45,8 +47,11 @@ try {
     const keys = dataKeys(config);
     if (!keys) throw new Error('Set DATA_ENCRYPTION_KEY first (and DATA_ENCRYPTION_PREVIOUS_KEYS if the key was changed).');
     const r = await encryptStoredPayloads(pool, keys);
-    process.stdout.write(`Encrypted ${r.encrypted} payroll upload(s) and re-encrypted ${r.reencrypted} under key ${keys.current.id}. ${r.remaining} left.\n`);
-    if (r.remaining === 0) process.stdout.write('Previous keys are no longer needed for payroll uploads; keep them as long as backups made with them.\n');
+    process.stdout.write(`Payroll uploads: encrypted ${r.encrypted}, re-encrypted ${r.reencrypted} under key ${keys.current.id}. ${r.remaining} left.\n`);
+    const e = await encryptStoredEvidence(pool, createStorage(config), keys);
+    process.stdout.write(`Evidence files: encrypted ${e.encrypted}, re-encrypted ${e.reencrypted}. ${e.remaining} left.\n`);
+    for (const key of e.leftover) process.stdout.write(`Could not delete the old copy ${key}; nothing refers to it, so remove it by hand.\n`);
+    if (r.remaining === 0 && e.remaining === 0) process.stdout.write('Previous keys are no longer needed for stored data; keep them as long as backups made with them.\n');
   } else if (command === 'list') {
     const { rows } = await pool.query(
       `SELECT u.email, pa.role, pa.granted_at, pa.revoked_at

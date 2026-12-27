@@ -5,12 +5,15 @@
  *
  * Evidence files live in object storage under a per-item key
  * (evidence/<user>/<item>), never content-addressed, so one person's file can
- * never be tied to another's and can be removed on its own later.
+ * never be tied to another's and can be removed on its own later. Where
+ * DATA_ENCRYPTION_KEY is set they are encrypted first, bound to their owner
+ * and item, and stored as evidence/<user>/<item>.<key id> (ADR-0034).
  */
 import { randomUUID } from 'node:crypto';
 import { ConflictError, NotFoundError, ValidationError } from '#platform/errors.js';
 import { recordEvent } from '#platform/outbox.js';
-import { sha256Hex } from '#platform/storage.js';
+import { decrypt, encrypt } from '#platform/encryption.js';
+import { readObject, sha256Hex } from '#platform/storage.js';
 
 /** Accepted evidence types and how to check their bytes. `inline`: safe to show in the browser (sandboxed). */
 export const EVIDENCE_TYPES = Object.freeze({
@@ -22,6 +25,30 @@ export const EVIDENCE_TYPES = Object.freeze({
 
 /** The folder that holds one person's evidence files and nothing else. */
 export const evidencePrefix = (userId) => `evidence/${userId}/`;
+
+/** Where an item's file is stored: the key id is part of the name, so re-encrypting writes a new object. */
+export const evidenceKey = (userId, itemId, keyId = null) => `${evidencePrefix(userId)}${itemId}${keyId ? `.${keyId}` : ''}`;
+
+/** What an encrypted file is bound to: a copy moved to another person or item does not decrypt. */
+export const evidenceContext = (userId, itemId) => `evidence:${userId}:${itemId}`;
+
+/**
+ * The object to store for a file: ciphertext under the current key, or the
+ * plain bytes when there is no key (development).
+ */
+export function sealEvidence(keys, userId, itemId, buffer) {
+  if (!keys) return { bytes: buffer, keyId: null, storedSha256: null, storageKey: evidenceKey(userId, itemId) };
+  const { ciphertext, keyId } = encrypt(buffer, evidenceContext(userId, itemId), keys);
+  return { bytes: ciphertext, keyId, storedSha256: sha256Hex(ciphertext), storageKey: evidenceKey(userId, itemId, keyId) };
+}
+
+/** An item's file as uploaded: decrypted, and checked against its recorded hash. */
+export async function readEvidence(storage, row, keys) {
+  const stored = await readObject(storage, row.storage_key);
+  const body = row.key_id ? decrypt(stored, row.key_id, evidenceContext(row.user_id, row.id), keys) : stored;
+  if (body.length !== Number(row.byte_size) || sha256Hex(body) !== row.sha256) throw new Error('A stored evidence file does not match its recorded hash.');
+  return body;
+}
 
 export function checkEvidenceBytes(mediaType, buffer) {
   const spec = EVIDENCE_TYPES[mediaType];
@@ -148,7 +175,7 @@ export async function getMyEvidence(client, id) {
  * Store the bytes, then record the item. The key is new, so if the item is
  * refused the object belongs to nothing and is removed again.
  */
-export async function createEvidence(client, storage, userId, { description, qualificationId, filename, mediaType, buffer }) {
+export async function createEvidence(client, storage, userId, { description, qualificationId, filename, mediaType, buffer }, { keys = null } = {}) {
   const problem = checkEvidenceBytes(mediaType, buffer);
   if (problem) throw new ValidationError(problem);
   if (qualificationId) {
@@ -156,13 +183,13 @@ export async function createEvidence(client, storage, userId, { description, qua
     if (!q) throw new ValidationError('The request is invalid.', [{ field: 'qualificationId', message: 'is not one of your qualifications' }]);
   }
   const id = randomUUID();
-  const storageKey = `${evidencePrefix(userId)}${id}`;
-  await storage.putObject(storageKey, buffer, { contentType: mediaType });
+  const { bytes, keyId, storedSha256, storageKey } = sealEvidence(keys, userId, id, buffer);
+  await storage.putObject(storageKey, bytes, { contentType: keyId ? 'application/octet-stream' : mediaType });
   try {
     const { rows } = await client.query(
-      `INSERT INTO personal.evidence_items (id, user_id, qualification_id, description, filename, media_type, byte_size, sha256, storage_key)
-       VALUES ($1, app.current_user_id(), $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
-      [id, qualificationId ?? null, description, filename ?? null, mediaType, buffer.length, sha256Hex(buffer), storageKey],
+      `INSERT INTO personal.evidence_items (id, user_id, qualification_id, description, filename, media_type, byte_size, sha256, storage_key, key_id, stored_sha256)
+       VALUES ($1, app.current_user_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
+      [id, qualificationId ?? null, description, filename ?? null, mediaType, buffer.length, sha256Hex(buffer), storageKey, keyId, storedSha256],
     );
     return rows[0];
   } catch (err) {
@@ -235,6 +262,7 @@ export async function listSharedEvidence(client, organisationId) {
   const { rows } = await client.query(
     `SELECT s.id AS share_id, s.shared_at, s.link_id, l.employee_record_id, u.display_name AS owner_name,
             i.id, i.description, i.filename, i.media_type, i.byte_size, i.sha256, i.uploaded_at, i.qualification_id, i.archived_at, i.storage_key,
+            i.user_id, i.key_id,
             q.title AS qualification_title, q.issuer AS qualification_issuer, q.qualification_code, q.awarded_on AS qualification_awarded_on,
             q.expires_on AS qualification_expires_on
        FROM personal.evidence_shares s

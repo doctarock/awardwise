@@ -99,14 +99,20 @@ export async function readSequences(client) {
   return Object.fromEntries(rows.map((r) => [r.name, r.value]));
 }
 
-/** Stored files the database refers to. Any table with a storage_key column is included, so a new one needs no change here. */
+/**
+ * Stored files the database refers to. Any table with a storage_key column is
+ * included, so a new one needs no change here. The hash is of the object as
+ * stored: stored_sha256 where a table has one (encrypted files, ADR-0034),
+ * otherwise sha256.
+ */
 export async function readFileReferences(client) {
   const { rows: tables } = await client.query(ownTables(
     "AND EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'storage_key' AND NOT a.attisdropped)",
   ));
   const files = new Map();
   for (const { name } of tables) {
-    for (const r of (await client.query(`SELECT storage_key, sha256 FROM ${name}`)).rows) files.set(r.storage_key, { key: r.storage_key, sha256: r.sha256 });
+    const { rows } = await client.query(`SELECT storage_key, coalesce(to_jsonb(t) ->> 'stored_sha256', sha256) AS sha256 FROM ${name} t`);
+    for (const r of rows) files.set(r.storage_key, { key: r.storage_key, sha256: r.sha256 });
   }
   return [...files.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
 }

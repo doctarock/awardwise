@@ -123,8 +123,11 @@ describe('making a backup and restoring it', () => {
       assert.equal((await client.get(`${ME}/evidence`)).status, 401, 'an old session does not work');
       const login = await client.post('/api/v1/identity/login', { email: p.email, password: PASSWORD });
       assert.equal(login.status, 200, JSON.stringify(login.body));
-      assert.equal((await client.get(`${ME}/evidence`)).body.data.length, 1);
-      assert.equal(await readFile(path.join(to.storagePath, ...key.split('/')), 'utf8'), 'SYNTHETIC evidence to restore');
+      const items = (await client.get(`${ME}/evidence`)).body.data;
+      assert.equal(items.length, 1);
+      const file = await fetch(`${copy.baseUrl}${ME}/evidence/${items[0].id}/content`, { headers: { cookie: client.cookie } });
+      assert.equal(await file.text(), 'SYNTHETIC evidence to restore', 'the restored file opens with the same key');
+      assert.ok(!(await readFile(path.join(to.storagePath, ...key.split('/')), 'latin1')).includes('SYNTHETIC'), 'and is still stored encrypted');
       const other = copy.client();
       await other.register(`new-${randomUUID().slice(0, 8)}@example.test`);
       assert.deepEqual((await other.get(`${ME}/evidence`)).body.data, []);

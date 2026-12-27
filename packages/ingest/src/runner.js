@@ -26,7 +26,7 @@
 import { withTransaction } from '#platform/db.js';
 import { describeError, enqueueJob, PermanentJobError } from '#platform/jobs.js';
 import { recordEvent } from '#platform/outbox.js';
-import { sha256Hex } from '#platform/storage.js';
+import { readObject, sha256Hex } from '#platform/storage.js';
 import { checkDocumentBytes, parseMediaType } from '#knowledgebase/documents.js';
 import { registerDocument } from '#knowledgebase/service.js';
 import { summariseChange } from './change-summary.js';
@@ -74,12 +74,7 @@ function filenameFrom(url) {
   }
 }
 
-export async function readObject(storage, key) {
-  const stream = await storage.getObjectStream(key);
-  const chunks = [];
-  for await (const chunk of stream) chunks.push(chunk);
-  return Buffer.concat(chunks);
-}
+export { readObject };
 
 // ------------------------------------------------------------------ phase 1
 

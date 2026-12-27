@@ -6,7 +6,9 @@
  *   putObject(key, buffer, { contentType })  idempotent; never overwrites different bytes
  *   getObjectStream(key)                     Readable stream, or throws NotFoundError
  *   headObject(key)                          { size } or null
- *   deletePrefix(prefix)                     removes evidence: one object, or a person's folder ("evidence/<user>/")
+ *   deletePrefix(prefix)                     removes evidence: one object ("evidence/<user>/<item>", or
+ *                                            "evidence/<user>/<item>.<key id>" when encrypted), or a
+ *                                            person's folder ("evidence/<user>/")
  *
  * Only evidence can be deleted. Source documents and other preserved bytes
  * are the record of what was published and are refused.
@@ -34,7 +36,14 @@ export function contentKey(hash) {
   return `sha256/${hash.slice(0, 2)}/${hash.slice(2, 4)}/${hash}`;
 }
 
-const DELETABLE = /^evidence\/[0-9a-f-]{36}\/([0-9a-f-]{36})?$/;
+const DELETABLE = /^evidence\/[0-9a-f-]{36}\/([0-9a-f-]{36}(\.[0-9a-f]{16})?)?$/;
+
+/** A whole stored object as one buffer. */
+export async function readObject(storage, key) {
+  const chunks = [];
+  for await (const chunk of await storage.getObjectStream(key)) chunks.push(chunk);
+  return Buffer.concat(chunks);
+}
 
 function assertKey(key) {
   if (!KEY.test(key) || key.includes('..') || key.includes('//')) throw new Error(`Invalid storage key: ${key}`);

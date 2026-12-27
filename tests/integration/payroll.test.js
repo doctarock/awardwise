@@ -234,6 +234,15 @@ describe('payroll: read-only import, mapping and assessment', () => {
     const audit = await q("SELECT details FROM audit.events WHERE organisation_id = $1 AND action = 'report.exported'", [orgId]);
     assert.equal(audit[0].details.report, 'payroll_raw_payload');
     assert.equal((await q("SELECT count(*)::int AS n FROM audit.events WHERE organisation_id = $1 AND action = 'payroll.imported'", [orgId]))[0].n, 1);
+    // A server without the key says so, rather than failing anonymously.
+    const keyless = await startApi(pool, { STORAGE_PATH: storageDir, DATA_ENCRYPTION_KEY: '' });
+    try {
+      const refused = await fetch(`${keyless.baseUrl}${PR()}/sync-runs/${s.run1.id}/payloads/0`, { headers: { cookie: people.auditor.client.cookie } });
+      assert.equal(refused.status, 503);
+      assert.equal((await refused.json()).error.code, 'encryption_key_missing');
+    } finally {
+      await keyless.stop();
+    }
 
     const conn = (await people.payroll.client.get(`${PR()}/connections/${s.conn.id}`)).body.data;
     assert.deepEqual(conn.mappings.pay_lines, MAPPING, 'the mapping that worked is kept for the next file');

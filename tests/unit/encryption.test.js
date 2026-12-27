@@ -39,7 +39,11 @@ test('previous keys still decrypt; an unknown key is reported, not guessed', () 
   assert.deepEqual(decrypt(ciphertext, keyId, 'ctx', rotated), plain);
   assert.throws(() => decrypt(ciphertext, keyId, 'ctx', dataKeys({ DATA_ENCRYPTION_KEY: K2 })), EncryptionKeyMissingError);
   assert.throws(() => decrypt(ciphertext, keyId, 'ctx', null), EncryptionKeyMissingError);
-  assert.equal(new EncryptionKeyMissingError(keyId).status, 503);
+  const missing = new EncryptionKeyMissingError(keyId);
+  assert.equal(missing.status, 503);
+  assert.equal(missing.expose, true, 'the client is told why');
+  assert.ok(!missing.message.includes(keyId), 'but not which key');
+  assert.equal(missing.keyId, keyId);
 });
 
 test('no key means no encryption, outside production only', () => {

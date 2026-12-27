@@ -107,7 +107,7 @@ erDiagram
 |---|---|
 | `personal.profiles` *(not built)* | Planned: `user_id` PK, legal and preferred names, date of birth (encrypted), phone, address. RLS: owner only. AwardWise holds none of these today |
 | `personal.qualifications` | Person-owned record of qualifications/licences (title, issuer, AQF level if known, awarded date, expiry). Portable across employers |
-| `personal.evidence_items` | Person-owned evidence (description, object-storage key, content hash, uploaded_at). Files in S3-compatible storage, never in the database |
+| `personal.evidence_items` | Person-owned evidence (description, object-storage key, content hash, uploaded_at). Files in object storage, never in the database; since `0026` encrypted by the application (`key_id`, `stored_sha256`, ADR-0034) |
 | `personal.evidence_shares` | `evidence_item_id`, `organisation_id`, `employment_link_id`, `shared_at`, `revoked_at`. The only route by which an employer sees personal items |
 
 ### Tenancy (`tenancy`)
@@ -256,7 +256,9 @@ workforce.change_requests   organisation_id, id, link_id, employee_record_id, re
                             withdrawn, resolved_at/by (never the requester), resolution_note
 personal.qualifications     user_id, title, issuer, qualification_code, aqf_level, awarded_on, expires_on, notes, archived_at
 personal.evidence_items     user_id, qualification_id, description, filename, media_type, byte_size, sha256,
-                            storage_key (evidence/<user>/<item>), uploaded_at, archived_at
+                            storage_key (evidence/<user>/<item>, or .<key id> when encrypted), key_id, stored_sha256
+                            (hash of the stored object), uploaded_at, archived_at; only the storage columns change,
+                            by the schema owner, to ciphertext under another key (0026)
 personal.evidence_shares    organisation_id, id, evidence_item_id, link_id, user_id, shared_at, revoked_at
 workforce.accept_invitation(token_hash)   SECURITY DEFINER: creates a claimed link for the signed-in account
 ```

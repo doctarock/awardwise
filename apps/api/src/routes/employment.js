@@ -10,6 +10,7 @@
  */
 import { NotFoundError, RateLimitedError, ValidationError } from '#platform/errors.js';
 import { created, ok } from '#platform/http/responses.js';
+import { dataKeys } from '#platform/encryption.js';
 import { isUuid, validate } from '#platform/validation.js';
 import { recordAuditEvent } from '#audit/service.js';
 import { hitThrottle } from '#identity/service.js';
@@ -24,7 +25,7 @@ import {
 } from '#workforce/links.js';
 import {
   archiveEvidence, archiveQualification, createEvidence, createQualification, EVIDENCE_TYPES, getMyEvidence, getSharedEvidence,
-  listEvidence, listMyShares, listQualifications, listSharedEvidence, revokeShare, shareEvidence, toEvidenceDto, toQualificationDto,
+  listEvidence, listMyShares, listQualifications, listSharedEvidence, readEvidence, revokeShare, shareEvidence, toEvidenceDto, toQualificationDto,
   toShareDto, toSharedEvidenceDto, updateQualification,
 } from '#personal/service.js';
 
@@ -60,14 +61,15 @@ const STATUS = (values) => (ctx) => {
 const linkStatus = STATUS(['claimed', 'verified', 'rejected', 'withdrawn', 'ended']);
 const requestStatus = STATUS(['open', 'accepted', 'declined', 'withdrawn']);
 
-/** Stream a stored file with the same protections as source documents. */
-async function sendObject(ctx, storage, { key, mediaType, size, sha256, filename }) {
+/** Send an evidence file, decrypted and checked, with the same protections as source documents. */
+async function sendEvidence(ctx, storage, keys, row) {
+  const { media_type: mediaType, sha256, filename } = row;
+  const body = await readEvidence(storage, row, keys);
   const spec = EVIDENCE_TYPES[mediaType];
-  const stream = await storage.getObjectStream(key);
   const res = ctx.res;
   res.statusCode = 200;
   res.setHeader('content-type', spec ? mediaType : 'application/octet-stream');
-  res.setHeader('content-length', String(size));
+  res.setHeader('content-length', String(body.length));
   res.setHeader('cache-control', 'private, no-store');
   res.setHeader('etag', `"${sha256}"`);
   const safeName = (filename ?? sha256).replace(/[^A-Za-z0-9._-]/g, '_');
@@ -78,13 +80,14 @@ async function sendObject(ctx, storage, { key, mediaType, size, sha256, filename
     ? "default-src 'none'; img-src 'self'; frame-ancestors 'self'"
     : "sandbox; default-src 'none'; frame-ancestors 'self'");
   await new Promise((resolve, reject) => {
-    stream.on('error', reject);
+    res.on('error', reject);
     res.on('close', resolve);
-    stream.pipe(res);
+    res.end(body);
   });
 }
 
-export function registerEmploymentRoutes(define, { pool, storage }) {
+export function registerEmploymentRoutes(define, { pool, storage, config }) {
+  const keys = dataKeys(config);
   const org = '/api/v1/organisations/:orgId';
   const audit = (ctx, action, targetType, targetId, details) => recordAuditEvent(ctx.db, {
     action, organisationId: ctx.organisationId ?? null, actorUserId: ctx.user.id, targetType, targetId, requestId: ctx.requestId, ip: ctx.ip, details,
@@ -169,7 +172,7 @@ export function registerEmploymentRoutes(define, { pool, storage }) {
     handler: async (ctx) => {
       const row = await getSharedEvidence(ctx.db, ctx.organisationId, id(ctx.params.shareId));
       await audit(ctx, 'evidence.viewed', 'evidence_share', row.share_id, { employeeId: row.employee_record_id });
-      await sendObject(ctx, storage, { key: row.storage_key, mediaType: row.media_type, size: row.byte_size, sha256: row.sha256, filename: row.filename });
+      await sendEvidence(ctx, storage, keys, row);
     },
   });
 
@@ -274,7 +277,7 @@ export function registerEmploymentRoutes(define, { pool, storage }) {
       const rawName = ctx.req.headers['x-filename'];
       const filename = typeof rawName === 'string' && rawName.trim() ? decodeURIComponent(rawName).slice(0, 255) : null;
       const buffer = await ctx.rawBody(ctx.config.EVIDENCE_MAX_BYTES);
-      const item = await createEvidence(ctx.db, storage, ctx.user.id, { ...meta, filename, mediaType, buffer });
+      const item = await createEvidence(ctx.db, storage, ctx.user.id, { ...meta, filename, mediaType, buffer }, { keys });
       return created(toEvidenceDto(item));
     },
   });
@@ -283,7 +286,7 @@ export function registerEmploymentRoutes(define, { pool, storage }) {
     method: 'GET', path: '/api/v1/me/evidence/:evidenceId/content', auth: 'user',
     handler: async (ctx) => {
       const item = await getMyEvidence(ctx.db, id(ctx.params.evidenceId));
-      await sendObject(ctx, storage, { key: item.storage_key, mediaType: item.media_type, size: item.byte_size, sha256: item.sha256, filename: item.filename });
+      await sendEvidence(ctx, storage, keys, item);
     },
   });
 

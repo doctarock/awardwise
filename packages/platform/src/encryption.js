@@ -17,9 +17,15 @@ const VERSION = 1;
 const HEADER = 29;
 export const ENCRYPTION_OVERHEAD = HEADER;
 
+/**
+ * The key a record needs is not configured. The client is told so by its code
+ * (a server fault, but not a secret one), not which key: the record itself
+ * names it (key_id), for the operator.
+ */
 export class EncryptionKeyMissingError extends AppError {
   constructor(keyId) {
-    super('encryption_key_missing', `This record is encrypted with a key this server does not have (${keyId}).`, { status: 503 });
+    super('encryption_key_missing', 'This file is stored encrypted, and this server does not have its key.', { status: 503, expose: true });
+    this.keyId = keyId;
   }
 }
 

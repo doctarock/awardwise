@@ -58,9 +58,9 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 Staff pages need it: a staff account must turn it on and sign in with a code before `/admin/` opens. On a development machine you can set `MFA_REQUIRE_STAFF=false` instead (refused in production). Someone who has lost their phone and recovery codes can be reset with `npm run platform-admin -- reset-second-factor someone@example.test`. See [ADR-0032](../decisions/0032-two-step-verification.md).
 
-## Encrypted payroll uploads
+## Encrypted payroll uploads and evidence files
 
-Set `DATA_ENCRYPTION_KEY` in `.env` (made the same way) to store payroll uploads encrypted, as production does. Without it they are stored as plain bytes. Uploads stored before the key was set, or under a previous key listed in `DATA_ENCRYPTION_PREVIOUS_KEYS`, are encrypted with `npm run platform-admin -- encrypt-stored-data`. See [ADR-0034](../decisions/0034-encryption-at-rest.md).
+Set `DATA_ENCRYPTION_KEY` in `.env` (made the same way) to store payroll uploads and evidence files encrypted, as production does. Without it they are stored as plain bytes. Those stored before the key was set, or under a previous key listed in `DATA_ENCRYPTION_PREVIOUS_KEYS`, are encrypted with `npm run platform-admin -- encrypt-stored-data` (it reads `STORAGE_PATH` for the evidence files). See [ADR-0034](../decisions/0034-encryption-at-rest.md).
 
 ## Staff (platform administrator) roles
 
