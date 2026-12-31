@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AwardWise API",
-    "version": "0.23.0",
+    "version": "0.24.0",
     "summary": "Australian employment awards and workplace compliance platform.",
     "description": "Versioned REST API. All successful responses use the envelope `{ \"data\": ..., \"meta\"?: ... }`; errors use `{ \"error\": { \"code\", \"message\", \"details\"?, \"requestId\" } }`. Every response carries an `x-request-id` header.\n\nAuthentication: a session cookie (`aw_session`, HttpOnly, SameSite=Lax) issued by register/login. Unsafe methods on authenticated routes require the `x-csrf-token` header (value returned by register, login and `GET /api/v1/identity/me`). Requests carrying an `Origin` header must be same-origin.\n\nTenant-scoped resources live under `/api/v1/organisations/{orgId}`. Callers who are not active members receive 404, not 403. Each operation lists the permission it needs in `x-awardwise-permission`.\n\nDates are `YYYY-MM-DD` strings. Lists that can grow without bound use cursor pagination (`limit`, `cursor`, `meta.page.nextCursor`).\n\nKnowledgebase: published legal information (`/api/v1/instruments…`) is readable by any signed-in user. Staff-only administration lives under `/api/v1/admin` (callers without a platform role receive 404). Money and percentages are decimal strings. The `x-awardwise-platform-permission` extension names the staff permission an admin operation needs."
   },
@@ -14474,6 +14474,313 @@
           }
         }
       }
+    },
+    "/api/v1/organisations/{orgId}/closure": {
+      "get": {
+        "tags": [
+          "organisations"
+        ],
+        "operationId": "previewOrganisationClosure",
+        "summary": "What closing the organisation would affect (owners)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-awardwise-permission": "organisation.manage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Organisation id"
+          }
+        ],
+        "description": "Owners only (403 for other roles). Counts of employee records, linked employees, members, pay runs and open requests, and the days before deletion (30).",
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "employees": {
+                          "type": "integer"
+                        },
+                        "linkedEmployees": {
+                          "type": "integer"
+                        },
+                        "members": {
+                          "type": "integer"
+                        },
+                        "payRuns": {
+                          "type": "integer"
+                        },
+                        "openDisputes": {
+                          "type": "integer"
+                        },
+                        "openCorrections": {
+                          "type": "integer"
+                        },
+                        "days": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "organisations"
+        ],
+        "operationId": "closeOrganisation",
+        "summary": "Close the organisation (owners)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-awardwise-permission": "organisation.manage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Organisation id"
+          }
+        ],
+        "description": "Owners only, with their password, their second-factor code if they use one, and the organisation's legal or trading name. Nobody can use it from then on; an owner can reopen it until deleteAfter (30 days), after which all its records are deleted. Members and linked employees are notified. Audited as organisation.closed. Five attempts in 15 minutes.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "password",
+                  "confirmName"
+                ],
+                "properties": {
+                  "password": {
+                    "type": "string"
+                  },
+                  "code": {
+                    "type": "string",
+                    "description": "Authenticator or recovery code, if two-step verification is on."
+                  },
+                  "confirmName": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Closed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "closed": {
+                          "const": true
+                        },
+                        "deleteAfter": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/organisations/{orgId}/reopen": {
+      "post": {
+        "tags": [
+          "organisations"
+        ],
+        "operationId": "reopenOrganisation",
+        "summary": "Reopen a closed organisation (owners, before it is deleted)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Organisation id"
+          }
+        ],
+        "description": "A closed organisation is nobody's context, so this needs only a session; the database checks that the caller is an active owner (403 otherwise). 409 if it is not closed. Audited as organisation.reopened.",
+        "responses": {
+          "200": {
+            "description": "Open again.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/Organisation"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        }
+      }
+    },
+    "/api/v1/organisations/{orgId}/reports/organisation-records.json": {
+      "get": {
+        "tags": [
+          "organisations"
+        ],
+        "operationId": "downloadOrganisationRecords",
+        "summary": "All the organisation's records (JSON attachment, owners)",
+        "security": [
+          {
+            "session": []
+          }
+        ],
+        "x-awardwise-permission": "organisation.manage",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Organisation id"
+          }
+        ],
+        "description": "Owners only. Format awardwise-organisation-records/1: the organisation, every one of its tables, its audit log and row history, and payroll uploads as received (body_base64, decrypted). Invitation token hashes are left out. Audited as report.exported.",
+        "responses": {
+          "200": {
+            "description": "The records.",
+            "headers": {
+              "content-disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "attachment; filename=\"…\""
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -14758,6 +15065,22 @@
               "type": "string"
             },
             "description": "Only on GET /organisations/{orgId}: the permissions of the caller's role, so a client can hide what it cannot use. The API still checks every request."
+          },
+          "closedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When an owner closed it (ADR-0035)."
+          },
+          "deleteAfter": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When a closed organisation and all its records are deleted, unless an owner reopens it first."
           }
         }
       },
@@ -17579,6 +17902,14 @@
             "items": {
               "$ref": "#/components/schemas/Employment"
             }
+          },
+          "organisationDeleteAfter": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Set while the employer has closed its organisation: when its records about you are deleted (ADR-0035)."
           }
         }
       },

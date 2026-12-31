@@ -4,12 +4,16 @@
  * Tenant-scoped resources are nested under /organisations/:orgId so the
  * tenant is explicit in every URL and verified against membership.
  */
-import { NotFoundError, ValidationError } from '#platform/errors.js';
-import { created, ok } from '#platform/http/responses.js';
+import { NotFoundError, RateLimitedError, ValidationError } from '#platform/errors.js';
+import { dataKeys } from '#platform/encryption.js';
+import { attachment, created, ok } from '#platform/http/responses.js';
 import { pageResult, parsePagination } from '#platform/http/pagination.js';
 import { isUuid, validate } from '#platform/validation.js';
 import { listAuditEvents, listRowChanges, recordAuditEvent } from '#audit/service.js';
+import { hitThrottle } from '#identity/service.js';
+import { throttleKey } from '#identity/tokens.js';
 import { isValidAbn, normaliseAbn } from '#organisations/abn.js';
+import { closeOrganisation, exportOrganisation, previewOrganisationClosure, reopenOrganisation, requireOwner } from '#organisations/closure.js';
 import { PERMISSIONS as P, ROLES } from '#organisations/permissions.js';
 import {
   addMember, AUSTRALIAN_STATES, AUSTRALIAN_TIMEZONES, createOrganisation, createWorkplace, getOrganisation,
@@ -22,6 +26,13 @@ const ORG_SHAPE = {
   tradingName: { type: 'string', nullable: true, max: 300 },
   abn: { type: 'string', nullable: true, max: 20 },
 };
+const CLOSE_SHAPE = {
+  password: { type: 'string', required: true, trim: false, max: 1024 },
+  code: { type: 'string', max: 40 },
+  confirmName: { type: 'string', required: true, max: 300 },
+};
+// Closing asks for the password again, like closing an account (ADR-0029, ADR-0035).
+const CLOSE_LIMIT = { windowSeconds: 15 * 60, max: 5 };
 const MEMBER_CREATE_SHAPE = {
   email: { type: 'email', required: true },
   role: { type: 'enum', values: ROLES, required: true },
@@ -60,7 +71,8 @@ function audit(ctx, action, targetType, targetId, details) {
   });
 }
 
-export function registerOrganisationRoutes(define, { catalog }) {
+export function registerOrganisationRoutes(define, { catalog, pool, config }) {
+  const keys = dataKeys(config);
   // ---- organisations
   define({
     method: 'GET', path: '/api/v1/organisations', auth: 'user',
@@ -96,6 +108,58 @@ export function registerOrganisationRoutes(define, { catalog }) {
       const org = await updateOrganisation(ctx.db, ctx.organisationId, input);
       await audit(ctx, 'organisation.updated', 'organisation', org.id, { fields: Object.keys(input) });
       return ok(toOrganisationDto(org));
+    },
+  });
+
+  // ---- closing (ADR-0035): owners only; deleted 30 days after closing unless reopened
+  define({
+    method: 'GET', path: '/api/v1/organisations/:orgId/closure', auth: 'organisation', permission: P.ORGANISATION_MANAGE,
+    handler: async (ctx) => {
+      requireOwner(ctx);
+      return ok(await previewOrganisationClosure(ctx.db, ctx.organisationId));
+    },
+  });
+
+  define({
+    method: 'POST', path: '/api/v1/organisations/:orgId/closure', auth: 'organisation', permission: P.ORGANISATION_MANAGE,
+    handler: async (ctx) => {
+      requireOwner(ctx);
+      const input = validate(await ctx.body(), CLOSE_SHAPE);
+      const r = await hitThrottle(pool, throttleKey('close-organisation:user', ctx.user.id), CLOSE_LIMIT);
+      if (!r.allowed) throw new RateLimitedError(r.retryAfterSeconds);
+      const org = await getOrganisation(ctx.db, ctx.organisationId);
+      const names = [org.legal_name, org.trading_name].filter(Boolean).map((n) => n.trim().toLowerCase());
+      if (!names.includes(input.confirmName.trim().toLowerCase())) {
+        throw new ValidationError('The request is invalid.', [{ field: 'confirmName', message: "does not match the organisation's name" }]);
+      }
+      // Recorded first: once it is closed, nothing more can be written in its name.
+      await audit(ctx, 'organisation.closed', 'organisation', ctx.organisationId);
+      const deleteAfter = await closeOrganisation(ctx.db, ctx.organisationId, input, { config });
+      return ok({ closed: true, deleteAfter });
+    },
+  });
+
+  // A closed organisation is no one's context, so this acts for the signed-in owner directly.
+  define({
+    method: 'POST', path: '/api/v1/organisations/:orgId/reopen', auth: 'user',
+    handler: async (ctx) => {
+      const orgId = requireUuidParam(ctx.params.orgId);
+      await reopenOrganisation(ctx.db, orgId);
+      await ctx.db.query("SELECT set_config('app.organisation_id', $1, true)", [orgId]);
+      await recordAuditEvent(ctx.db, {
+        action: 'organisation.reopened', organisationId: orgId, actorUserId: ctx.user.id, targetType: 'organisation', targetId: orgId, requestId: ctx.requestId, ip: ctx.ip,
+      });
+      return ok(toOrganisationDto({ ...(await getOrganisation(ctx.db, orgId)), role_key: 'owner' }));
+    },
+  });
+
+  define({
+    method: 'GET', path: '/api/v1/organisations/:orgId/reports/organisation-records.json', auth: 'organisation', permission: P.ORGANISATION_MANAGE,
+    handler: async (ctx) => {
+      requireOwner(ctx);
+      const body = await exportOrganisation(ctx.db, ctx.organisationId, { keys });
+      await audit(ctx, 'report.exported', 'organisation', ctx.organisationId, { report: 'organisation_records' });
+      return attachment(`${JSON.stringify(body, null, 2)}\n`, 'application/json; charset=utf-8', `awardwise-organisation-records-${new Date().toISOString().slice(0, 10)}.json`);
     },
   });
 

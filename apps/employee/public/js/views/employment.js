@@ -17,6 +17,9 @@ export async function employersView() {
     links.map((l) => section(null,
       h('h2', {}, l.organisationName, ' ', badge(l.status)),
       h('p', { class: l.status === 'rejected' ? 'status-warn' : 'muted' }, linkStatusText(l)),
+      l.organisationDeleteAfter ? h('p', { class: 'status-warn' },
+        `${l.organisationName} has closed its organisation in AwardWise. Its records about you will be deleted on ${new Date(l.organisationDeleteAfter).toLocaleDateString('en-AU', { dateStyle: 'long' })}. `,
+        h('a', { href: '/api/v1/me/reports/my-records.json', download: '' }, 'Download your records'), ' before then if you want to keep them.') : null,
       l.employee ? facts([
         ['Name on their record', `${l.employee.givenName} ${l.employee.familyName}`],
         l.employee.preferredName ? ['Preferred name', l.employee.preferredName] : null,
@@ -27,7 +30,7 @@ export async function employersView() {
         { label: 'Type', render: (e) => `${TYPE[e.employmentType]}, ${ENGAGEMENT[e.engagement].toLowerCase()}` },
         { label: 'Started', render: (e) => fmtDate(e.startDate) }, { label: 'Ended', render: (e) => fmtDate(e.endDate) },
       ], l.employments)] : (l.status === 'verified' ? h('p', { class: 'muted' }, 'No employment recorded yet.') : null),
-      l.status === 'verified' ? h('details', {}, h('summary', {}, 'Ask them to correct their record'), correctionForm(l, reload)) : null,
+      l.status === 'verified' && !l.organisationDeleteAfter ? h('details', {}, h('summary', {}, 'Ask them to correct their record'), correctionForm(l, reload)) : null,
       ['claimed', 'verified'].includes(l.status) ? h('div', { class: 'actions' }, inlineAction(l.status === 'claimed' ? 'Withdraw claim' : 'Leave this employer', {
         submitLabel: 'Yes, confirm',
         fields: [() => h('span', { class: 'muted' }, l.status === 'verified' ? 'You will stop seeing their records of you, and they stop seeing anything you shared. Your account, qualifications, evidence and disputes stay yours.' : '')],

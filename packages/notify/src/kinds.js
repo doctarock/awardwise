@@ -65,6 +65,15 @@ export const NOTIFICATION_KINDS = Object.freeze({
     audience: 'personal', email: true,
     label: 'An employer shared a pay check with you',
   },
+  // ADR-0035. Both are sent by email unless turned off: the records are deleted after 30 days.
+  'tenancy.organisation_closed': {
+    audience: 'organisation', permission: 'organisation.read', email: true,
+    label: 'An owner closed an organisation you belong to',
+  },
+  'tenancy.employer_closed': {
+    audience: 'personal', email: true,
+    label: 'An employer closed its organisation in AwardWise',
+  },
 });
 
 export function isKind(kind) {

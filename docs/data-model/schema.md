@@ -97,6 +97,8 @@ erDiagram
 
 > **Built in Milestone 015 (ADR-0033), `0024_retention.sql`:** `platform.apply_retention()` (SECURITY DEFINER, periods fixed in it) deletes ended sessions, expired email links and sent-email records after 90 days, throttle counters after a day, finished jobs and delivered outbox events after 30 days, and shortens audit addresses after 90 days. The worker runs it every 6 hours. Employee, employment and pay records and `audit.row_changes` are not touched.
 
+> **Built in Milestone 015 (ADR-0035), `0027_organisation_closure.sql`:** `tenancy.close_organisation()` and `tenancy.reopen_organisation()` (SECURITY DEFINER, active owners only); a trigger sets `closed_at`, `closed_by` and `delete_after` and refuses reopening after the date, and another refuses new corrections, disputes and evidence shares for a closed organisation. `tenancy.apply_record_retention()` (SECURITY DEFINER, periods fixed in it, run by the worker with the other limits) deletes closed organisations past their date (`tenancy.delete_organisation()`: every organisation table and its `audit.row_changes`; audit events kept), employee records 7 years after their last employment ended (`workforce.delete_employee_records()`, with everything about them), pay runs 7 years after their period, and unreferenced sync runs with their uploads after 7 years.
+
 > **Built in Milestone 015 (ADR-0029), `0020_account_closure.sql`:** `identity.users.status` gains `closed` with `closed_at`; the row stays, without the person's address and usually without their name. `identity.close_account()` erases the person's rows in `identity`, `notify` and `personal`. `personal.evidence_shares.evidence_item_id` becomes null when its item is erased. Nothing can be added to `personal` for an account that is not active.
 
 > **Stored files:** a table that refers to a stored file has the columns `storage_key` and `sha256`. Backups find files by those names (ADR-0030).
@@ -114,7 +116,7 @@ erDiagram
 
 | Table | Notes |
 |---|---|
-| `tenancy.organisations` | `id`, `legal_name`, `trading_name`, `abn` (validated checksum; ABR lookup later), `status`, `created_at`. RLS: visible to members |
+| `tenancy.organisations` | `id`, `legal_name`, `trading_name`, `abn` (validated checksum; ABR lookup later), `status`, `created_at`; since `0027` `closed_at`, `closed_by`, `delete_after` (set by the database: 30 days after closing, ADR-0035). RLS: visible to members |
 | `tenancy.roles` / `tenancy.permissions` / `tenancy.role_permissions` | Global catalogue of system roles (owner, admin, hr_manager, payroll_officer, workplace_manager, auditor) and fine-grained permissions (`employees.read`, `employees.write`, `pay.read`, `assessments.run`, …). Custom per-organisation roles can be added later without schema change |
 | `tenancy.memberships` | `organisation_id`, `id`, `user_id`, `role_key`, `status` (invited/active/suspended/removed), `invited_by`, timestamps. `UNIQUE (organisation_id, user_id)` |
 | `tenancy.membership_scopes` | `(organisation_id, membership_id, workplace_id)`: restrict a manager to specific workplaces |

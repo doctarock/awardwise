@@ -187,7 +187,7 @@ describe('accounts closed since the backup', () => {
 
     const fromBackup = await target();
     const a = await restoreBackup(config, old.id, fromBackup);
-    assert.deepEqual(a.closures, { closed: [first.user.id], refused: [], newerBackups: [newer.id], previousDatabase: false });
+    assert.deepEqual(a.closures, { closed: [first.user.id], refused: [], organisationsDeleted: [], newerBackups: [newer.id], previousDatabase: false });
     const emails = (await query(fromBackup.databaseUrl, 'SELECT email FROM identity.users')).map((r) => r.email);
     assert.ok(!emails.includes(first.email));
     assert.ok(emails.includes(second.email) && emails.includes(stays.email));
@@ -210,6 +210,28 @@ describe('accounts closed since the backup', () => {
     const r = await restoreBackup(config, header.id, await target(testUrls().ownerUrl));
     assert.ok(!r.closures.closed.includes(boss.user.id));
     assert.match(r.closures.refused.find((x) => x.id === boss.user.id).reason, /only owner/);
+  });
+});
+
+describe('organisations deleted since the backup (ADR-0035)', () => {
+  test('are deleted again, known from a newer backup or from the previous database', async () => {
+    const boss = await person('deleted-org-owner');
+    const create = async (name) => (await boss.client.post('/api/v1/organisations', { legalName: name })).body.data.id;
+    const [first, second, stays] = [await create('SYNTHETIC First Deleted'), await create('SYNTHETIC Second Deleted'), await create('SYNTHETIC Stays')];
+    const { header: old } = await createBackup(config, { now: new Date(Date.now() - 3_600_000) });
+    await owner.query('SELECT tenancy.delete_organisation($1)', [first]);
+    const { header: newer } = await createBackup(config);
+    await owner.query('SELECT tenancy.delete_organisation($1)', [second]);
+
+    const fromBackup = await target();
+    const a = await restoreBackup(config, old.id, fromBackup);
+    assert.deepEqual(a.closures.organisationsDeleted, [first]);
+    assert.deepEqual(a.closures.newerBackups, [newer.id]);
+    const left = (await query(fromBackup.databaseUrl, 'SELECT id FROM tenancy.organisations WHERE id = ANY($1)', [[first, second, stays]])).map((o) => o.id);
+    assert.deepEqual(left.sort(), [second, stays].sort());
+
+    const b = await restoreBackup(config, old.id, await target(testUrls().ownerUrl));
+    assert.deepEqual(b.closures.organisationsDeleted, [first, second].sort());
   });
 });
 

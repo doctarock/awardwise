@@ -49,7 +49,10 @@ const SECURITY_DEFINER_ALLOWLIST = [
   'kb.auto_publish',
   'kb.publish_generated_rule_set',
   'platform.apply_retention',
+  'tenancy.apply_record_retention', // ADR-0035: closed organisations and records past 7 years
+  'tenancy.close_organisation',
   'tenancy.create_organisation',
+  'tenancy.reopen_organisation',
   'workforce.accept_invitation',
 ];
 

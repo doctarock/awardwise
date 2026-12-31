@@ -16,6 +16,8 @@ export function toOrganisationDto(row) {
     tradingName: row.trading_name,
     abn: row.abn,
     status: row.status,
+    closedAt: row.closed_at ?? null,
+    deleteAfter: row.delete_after ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     ...(row.role_key ? { myRole: row.role_key } : {}),

@@ -4,7 +4,7 @@
  *
  *   auth: 'public'        no session required
  *   auth: 'user'          valid session; transaction context app.user_id
- *   auth: 'organisation'  valid session + active membership of :orgId + `permission`;
+ *   auth: 'organisation'  valid session + active membership of :orgId, which is not closed, + `permission`;
  *                         transaction context app.user_id + app.organisation_id
  *
  * The handler of an authenticated route receives `ctx.db`: a client inside a
@@ -94,6 +94,9 @@ export function createRouteDefiner(router, { pool, config, catalog }) {
             if (auth === 'organisation') {
               const membership = await getMembership(db, organisationId, session.user.id);
               if (!membership || membership.status !== 'active') throw new NotFoundError();
+              // The same test the row policies use: a closed organisation is nobody's context (ADR-0035).
+              const { rows: [inContext] } = await db.query('SELECT app.current_organisation_id() AS id');
+              if (!inContext.id) throw new NotFoundError();
               if (!catalog.has(membership.role_key, permission)) {
                 ctx.log.info('permission denied', { permission, role: membership.role_key });
                 throw new ForbiddenError();

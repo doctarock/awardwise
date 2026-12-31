@@ -80,6 +80,8 @@ export async function createBackup(config, { storage = createStorage(config), no
         sequences: await readSequences(client), // before the dump: they only go up
         tables: await readContents(client),
         closedAccounts: (await client.query("SELECT id FROM identity.users WHERE status = 'closed' ORDER BY id")).rows.map((r) => r.id),
+        // ADR-0035: a restore from an older backup deletes these again.
+        deletedOrganisations: (await client.query("SELECT DISTINCT organisation_id AS id FROM audit.events WHERE action = 'organisation.deleted' ORDER BY 1")).rows.map((r) => r.id),
         files: await readFileReferences(client),
       };
       databaseBytes = await runTool('pg_dump', ['--format=custom', '--no-password', `--snapshot=${s.snapshot}`], config.MIGRATION_DATABASE_URL, {

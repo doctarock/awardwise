@@ -212,6 +212,35 @@ export const RENDERERS = {
     return out;
   },
 
+  // ADR-0035. Nothing is sent if it was reopened before this ran.
+  'tenancy.organisation_closed': async ({ c, event }) => {
+    const org = (await c.query('SELECT id, coalesce(trading_name, legal_name) AS name, status FROM tenancy.organisations WHERE id = $1', [event.payload.organisationId])).rows[0];
+    if (!org || org.status !== 'closed') return [];
+    const on = new Date(event.payload.deleteAfter).toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Australia/Sydney' });
+    const active = (sql) => c.query(sql, [org.id]).then((r) => r.rows.map((x) => x.user_id));
+    const members = (await active(
+      `SELECT m.user_id FROM tenancy.memberships m JOIN identity.users u ON u.id = m.user_id
+        WHERE m.organisation_id = $1 AND m.status = 'active' AND u.status = 'active' ORDER BY m.user_id`,
+    )).filter((id) => id !== event.payload.closedBy);
+    const employees = await active(
+      `SELECT DISTINCT l.user_id FROM workforce.employment_links l JOIN identity.users u ON u.id = l.user_id
+        WHERE l.organisation_id = $1 AND l.status = 'verified' AND u.status = 'active' ORDER BY l.user_id`,
+    );
+    return [{
+      kind: 'tenancy.organisation_closed',
+      recipients: members,
+      title: `${org.name} was closed in AwardWise`,
+      body: `An owner closed it, so nobody can use it now. All its records will be deleted on ${on}. Until then an owner can reopen it.`,
+      link: '/portal/#/',
+    }, {
+      kind: 'tenancy.employer_closed',
+      recipients: employees,
+      title: `${org.name} closed its organisation in AwardWise`,
+      body: `Its records about you will be deleted on ${on}. Until then you can still see them and download a copy. Your own qualifications and evidence are not affected.`,
+      link: EMPLOYERS_PAGE,
+    }];
+  },
+
   'personal.evidence_shared': async ({ c, event }) => {
     const l = await linkContext(c, event.payload.linkId);
     if (!l || l.status !== 'verified') return [];

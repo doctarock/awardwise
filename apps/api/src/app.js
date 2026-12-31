@@ -63,7 +63,7 @@ export async function createApp({ config, logger, pool, expectedSchemaVersion, v
 
   const define = createRouteDefiner(router, { pool, config, catalog });
   registerIdentityRoutes(define, { pool, config });
-  registerOrganisationRoutes(define, { catalog });
+  registerOrganisationRoutes(define, { catalog, pool, config });
   registerWorkforceRoutes(define);
   registerEmploymentRoutes(define, { pool, storage, config });
   registerKnowledgebaseRoutes(define, { storage });

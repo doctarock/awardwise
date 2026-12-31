@@ -1,6 +1,6 @@
 // AwardWise employer portal (Milestone 011, ADR-0026): sign-in, organisation
 // choice, navigation by permission, and the hash router.
-import { api, clearFlash, field, flash, flashAfter, h, secondFactorStep, show, state, submitting, section, ROLE_LABELS } from './ui.js';
+import { api, badge, clearFlash, field, flash, flashAfter, h, secondFactorStep, show, state, submitting, section, ROLE_LABELS } from './ui.js';
 import { dashboardView } from './views/dashboard.js';
 import { employeeView, importView, workforceView } from './views/workforce.js';
 import { classificationListView, classificationRequestView, newClassificationView } from './views/classification.js';
@@ -104,13 +104,35 @@ function chooseOrganisationView() {
   show(
     h('h1', {}, 'Your organisations'),
     organisations.length
-      ? section(null, h('ul', { class: 'items' }, organisations.map((o) => h('li', {},
+      ? section(null, h('ul', { class: 'items' }, organisations.map((o) => (o.status === 'closed' ? closedItem(o) : h('li', {},
         h('div', {}, h('a', { href: `#/o/${o.id}/dashboard` }, o.tradingName ?? o.legalName), h('div', { class: 'muted' }, o.legalName, o.abn ? ` · ABN ${o.abn}` : '')),
-        h('span', { class: 'muted' }, ROLE_LABELS[o.myRole] ?? o.myRole)))))
+        h('span', { class: 'muted' }, ROLE_LABELS[o.myRole] ?? o.myRole))))))
       : section(null, h('p', {}, 'You are not a member of any organisation yet. If your employer uses AwardWise, ask them to add you; or create your own below.'),
         h('p', { class: 'muted' }, 'Looking for your own employment records? Open ', h('a', { href: '/my/' }, 'My work'), '.')),
     section('Create an organisation', h('p', { class: 'muted' }, 'You become its owner and can add other people with their own roles.'), form),
   );
+}
+
+/** A closed organisation (ADR-0035): when it will be deleted, and for owners a way back. */
+function closedItem(o) {
+  const on = o.deleteAfter ? new Date(o.deleteAfter).toLocaleDateString('en-AU', { dateStyle: 'long' }) : null;
+  const reopen = h('button', { type: 'button', class: 'secondary' }, 'Reopen');
+  reopen.addEventListener('click', async () => {
+    reopen.disabled = true;
+    try {
+      await api('POST', `/api/v1/organisations/${o.id}/reopen`);
+      flashAfter(`${o.tradingName ?? o.legalName} is open again.`);
+      await loadOrganisations();
+      location.hash = `#/o/${o.id}/dashboard`;
+    } catch (err) {
+      reopen.disabled = false;
+      flash(err.message, 'error');
+    }
+  });
+  return h('li', {},
+    h('div', {}, h('strong', {}, o.tradingName ?? o.legalName), ' ', badge('closed'),
+      h('div', { class: 'muted' }, on ? `Closed. All its records will be deleted on ${on}.` : 'Closed.', o.myRole === 'owner' ? ' You can reopen it until then.' : ' An owner can reopen it until then.')),
+    o.myRole === 'owner' ? reopen : h('span', { class: 'muted' }, ROLE_LABELS[o.myRole] ?? o.myRole));
 }
 
 function setOrgChrome(org) {
@@ -174,6 +196,7 @@ async function route() {
     const m = /^o\/([0-9a-f-]{36})(?:\/(.*))?$/.exec(rawPath);
     if (!m) {
       state.org = null;
+      await loadOrganisations(); // statuses change: closed, reopened, deleted
       return chooseOrganisationView();
     }
     if (!(await enterOrganisation(m[1]))) return undefined;
@@ -205,6 +228,7 @@ async function boot() {
   try {
     const r = await api('GET', '/api/v1/identity/me');
     state.me = r.data.user;
+    state.secondFactor = r.data.secondFactor;
     state.csrf = r.data.csrfToken;
     document.getElementById('whoami').textContent = state.me.email;
     document.getElementById('user-nav').hidden = false;

@@ -320,6 +320,8 @@ function toMyLinkDto(link, record) {
     id: link.id,
     organisationId: link.organisation_id,
     organisationName: link.organisation_name,
+    // Set while the employer has closed its organisation and before it is deleted (ADR-0035).
+    organisationDeleteAfter: link.organisation_delete_after ?? null,
     status: link.status,
     claimedAt: link.claimed_at,
     decidedAt: link.decided_at,

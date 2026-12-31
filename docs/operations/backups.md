@@ -55,9 +55,10 @@ A drill proves that the backup decrypts, restores and matches the original: ever
 
 5. Read what it prints. If it stops with an error, do not use the copy: start again with a new database and folder.
 
-The restore then signs everyone out, cancels unused email links and closes again any account known to have been closed since. Deal with these yourself:
+The restore then signs everyone out, cancels unused email links, closes again any account known to have been closed since, and deletes again any organisation known to have been deleted since (ADR-0035). Deal with these yourself:
 * **"Still open, close by hand":** the person closed their account after the backup, but in the restored data something prevents it, such as being an organisation's only owner. Resolve that, then close it for them.
-* **"The previous database could not be read":** accounts closed after the newest backup are open again. Ask anyone who reports this to close theirs again.
+* **"The previous database could not be read":** accounts closed, and organisations deleted, after the newest backup are back. Ask anyone who reports this to close theirs again; for an organisation, an operator can run `SELECT tenancy.delete_organisation('<id>')` as the schema owner.
+* **Organisations closed but not yet deleted** after the backup are open again in the copy. Their owners close them again; the 30 days start again.
 
 ## Switching over
 1. Point `DATABASE_URL`, `MIGRATION_DATABASE_URL` and `STORAGE_PATH` at the restored copy.

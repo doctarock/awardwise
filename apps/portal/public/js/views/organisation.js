@@ -1,7 +1,7 @@
 // Organisation administration: users and roles, organisation details and
-// workplaces, and the audit log.
+// workplaces, closing the organisation, and the audit log.
 import {
-  api, badge, facts, field, flash, fmtTime, h, inlineAction, orgGet, orgPatch, orgPost, pageHead, ROLE_LABELS, section, select, show, state, submitting, table,
+  api, badge, facts, field, flash, flashAfter, fmtTime, h, inlineAction, orgGet, orgPatch, orgPost, pageHead, ROLE_LABELS, section, select, show, state, submitting, table,
 } from '../ui.js';
 
 const ROLE_HELP = {
@@ -59,8 +59,41 @@ function workplaceForm(onSubmit, w = {}) {
   return form;
 }
 
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Owners only (ADR-0035): what closing does, the download to keep, and the confirmation. */
+function closeSection(org, p) {
+  const name = org.tradingName ?? org.legalName;
+  const form = h('form', { class: 'stack' },
+    field(`Type the organisation's name (${name}) to confirm`, 'confirmName', { required: true, maxlength: 300, autocomplete: 'off' }),
+    field('Your password', 'password', { type: 'password', required: true, autocomplete: 'current-password' }),
+    state.secondFactor?.enabled ? field('Code from your authenticator app, or a recovery code', 'code', { required: true, autocomplete: 'one-time-code', maxlength: 20 }) : null,
+    h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'downloaded', required: true }), 'I have downloaded the records I need to keep'),
+    h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'danger' }, 'Close this organisation')));
+  form.addEventListener('submit', submitting(form, async ({ confirmName, password, code }) => {
+    const r = await orgPost('/closure', code ? { confirmName, password, code } : { confirmName, password });
+    flashAfter(`${name} is closed. Its records will be deleted on ${new Date(r.deleteAfter).toLocaleDateString('en-AU', { dateStyle: 'long' })} unless an owner reopens it.`);
+    state.org = null;
+    location.hash = '#/';
+  }));
+  const affected = [
+    p.members > 1 && `${plural(p.members - 1, 'other member')} lose access at once.`,
+    p.employees > 0 && `${plural(p.employees, 'employee record')}, with their employments${p.payRuns ? `, ${plural(p.payRuns, 'pay run')}` : ''}, assessments and history, are deleted after ${p.days} days.`,
+    p.linkedEmployees > 0 && `${plural(p.linkedEmployees, 'linked employee')} ${p.linkedEmployees === 1 ? 'is' : 'are'} told, and can download their own records until then. Their qualifications and evidence stay theirs.`,
+    (p.openDisputes || p.openCorrections) && `Open requests stay unanswered: ${[p.openDisputes && plural(p.openDisputes, 'dispute'), p.openCorrections && plural(p.openCorrections, 'correction')].filter(Boolean).join(' and ')}.`,
+  ].filter(Boolean);
+  return section('Close this organisation',
+    h('p', {}, 'Closing stops everyone using it straight away. An owner can reopen it for ', h('strong', {}, `${p.days} days`), '; after that all its records are deleted for good. The audit log of what happened is kept, without names.'),
+    affected.length ? h('ul', {}, affected.map((t) => h('li', {}, t))) : null,
+    h('p', { class: 'status-warn' }, 'You must keep employee and pay records for 7 years (Fair Work Act, s 535). AwardWise will not keep them for you once the organisation is deleted. ',
+      h('a', { href: `/api/v1/organisations/${org.id}/reports/organisation-records.json`, download: '' }, 'Download all its records'), ' first.'),
+    h('details', {}, h('summary', {}, 'Close this organisation'), form));
+}
+
 export async function settingsView() {
-  const [org, workplaces] = await Promise.all([api('GET', `/api/v1/organisations/${state.org.id}`).then((r) => r.data), orgGet('/workplaces')]);
+  const owner = state.org.myRole === 'owner';
+  const [org, workplaces, closure] = await Promise.all([
+    api('GET', `/api/v1/organisations/${state.org.id}`).then((r) => r.data), orgGet('/workplaces'), owner ? orgGet('/closure') : null]);
   const reload = () => settingsView();
   const canOrg = state.can('organisation.manage');
   const canWp = state.can('workplaces.manage');
@@ -89,6 +122,7 @@ export async function settingsView() {
       ] : null) },
     ], workplaces ?? [], 'No workplaces yet.'),
     canWp ? h('details', {}, h('summary', {}, 'Add a workplace'), workplaceForm(async (input) => { await orgPost('/workplaces', input); flash('Workplace added.'); await reload(); })) : null),
+    closure ? closeSection(org, closure) : null,
   );
 }
 

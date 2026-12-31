@@ -55,9 +55,13 @@ test('organisation routes are tenant-scoped and declare a catalogued permission'
     assert.ok(r.pattern.startsWith('/api/v1/organisations/:orgId'), r.pattern);
     assert.ok(api.app.catalog.permissions.includes(r.options.permission), `${r.method} ${r.pattern}: ${r.options.permission}`);
   }
-  // Any route under an organisation path must be organisation-authenticated.
-  const misfiled = api.app.router.routes.filter((r) => r.pattern.includes(':orgId') && r.options.auth !== 'organisation');
+  // Any route under an organisation path must be organisation-authenticated, except these reviewed ones.
+  // Reopening (ADR-0035): a closed organisation is nobody's context, so it acts for the signed-in user;
+  // tenancy.reopen_organisation() checks that they are an active owner.
+  const REVIEWED = ['POST /api/v1/organisations/:orgId/reopen'];
+  const misfiled = api.app.router.routes.filter((r) => r.pattern.includes(':orgId') && r.options.auth !== 'organisation' && !REVIEWED.includes(`${r.method} ${r.pattern}`));
   assert.deepEqual(misfiled, []);
+  for (const route of REVIEWED) assert.ok(api.app.router.routes.some((r) => `${r.method} ${r.pattern}` === route && r.options.auth === 'user'), route);
 });
 
 test('unsafe organisation routes require a *.manage permission', () => {

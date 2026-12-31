@@ -28,7 +28,7 @@ An AwardWise account belongs to a person, not an employer (ADR-0014). Until now 
 * There is no undo and no waiting period. No confirmation email is sent, since the address has just been erased.
 * Copies in database and storage backups last as long as the backups. The backup retention period has to be set with the backup work (015) and stated to users. *(Done in [ADR-0030](0030-backups.md): 30 days by default, shown on the page; a restore closes the account again.)*
 * Evidence is saved file by file before closing; the records download holds only the details of each file.
-* **Not built:** deleting an organisation and its records after the retention period; retention limits for audit events, finished jobs, payroll rows and sessions *(done in [ADR-0033](0033-retention-limits.md), except payroll rows)*; staff closing an account for someone who cannot sign in; encryption at rest for sensitive fields.
+* **Not built:** deleting an organisation and its records after the retention period *(done in [ADR-0035](0035-organisation-closure.md))*; retention limits for audit events, finished jobs, payroll rows and sessions *(done in [ADR-0033](0033-retention-limits.md), except payroll rows)*; staff closing an account for someone who cannot sign in; encryption at rest for sensitive fields.
 
 ## Note on numbering
 The billing work set aside on the local branch `billing` also uses ADR-0029 and migration 0020. Both must be renumbered if it is taken up again.

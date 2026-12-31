@@ -118,14 +118,20 @@ async function checkAppRole(appPool) {
   return faults;
 }
 
-/** Accounts closed according to every newer backup that can be read, and the previous database if it still answers. */
+/**
+ * Accounts closed, and organisations deleted (ADR-0035), according to every
+ * newer backup that can be read, and the previous database if it still answers.
+ */
 async function closedSince(config, backup, previousUrl) {
   const ids = new Set();
+  const organisations = new Set();
   const newerBackups = [];
   for (const header of await listBackups(config)) {
     if (header.createdAt <= backup.header.createdAt) continue;
     try {
-      (await openBackup(config, header.id)).manifest.closedAccounts.forEach((id) => ids.add(id));
+      const { manifest } = await openBackup(config, header.id);
+      manifest.closedAccounts.forEach((id) => ids.add(id));
+      (manifest.deletedOrganisations ?? []).forEach((id) => organisations.add(id));
       newerBackups.push(header.id);
     } catch { /* unreadable, so not listed as a source */ }
   }
@@ -134,12 +140,20 @@ async function closedSince(config, backup, previousUrl) {
     const pool = ownerPool(config, previousUrl, 'restore');
     try {
       (await pool.query("SELECT id FROM identity.users WHERE status = 'closed'")).rows.forEach((r) => ids.add(r.id));
+      (await pool.query("SELECT DISTINCT organisation_id AS id FROM audit.events WHERE action = 'organisation.deleted'")).rows.forEach((r) => organisations.add(r.id));
       previousDatabase = true;
     } catch { /* reported as not read */ } finally {
       await pool.end();
     }
   }
-  return { ids: [...ids], newerBackups, previousDatabase };
+  return { ids: [...ids], organisations: [...organisations], newerBackups, previousDatabase };
+}
+
+/** Organisations deleted since the backup are deleted again, whole. */
+async function deleteAgain(owner, ids) {
+  const { rows } = await owner.query('SELECT id FROM tenancy.organisations WHERE id = ANY($1::uuid[]) ORDER BY id', [ids]);
+  for (const { id } of rows) await withTransaction(owner, (client) => client.query('SELECT tenancy.delete_organisation($1)', [id]));
+  return rows.map((r) => r.id);
 }
 
 async function closeAgain(owner, appPool, ids) {
@@ -203,8 +217,9 @@ export async function restoreBackup(config, wanted, { databaseUrl, appDatabaseUr
     // Sign-ins and email links ended since the backup must not work again.
     const { rowCount: sessionsEnded } = await owner.query('DELETE FROM identity.sessions');
     await owner.query('UPDATE identity.email_tokens SET revoked_at = now() WHERE used_at IS NULL AND revoked_at IS NULL');
-    const { ids, ...sources } = await closedSince(config, backup, previousUrl);
-    const closures = { ...(await closeAgain(owner, app, ids)), ...sources };
+    const { ids, organisations, ...sources } = await closedSince(config, backup, previousUrl);
+    const organisationsDeleted = await deleteAgain(owner, organisations);
+    const closures = { ...(await closeAgain(owner, app, ids)), organisationsDeleted, ...sources };
     return {
       id: backup.header.id,
       createdAt: manifest.createdAt,

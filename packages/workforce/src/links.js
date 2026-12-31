@@ -198,7 +198,7 @@ export async function listMyLinks(client) {
   const { rows } = await client.query(
     `SELECT l.organisation_id, l.id, l.employee_record_id, l.status, l.claimed_at, l.decided_at, l.decision_note,
             l.closed_at, l.closed_by = app.current_user_id() AS closed_by_me, l.close_note, l.decided_by,
-            coalesce(o.trading_name, o.legal_name) AS organisation_name
+            coalesce(o.trading_name, o.legal_name) AS organisation_name, o.delete_after AS organisation_delete_after
        FROM workforce.employment_links l JOIN tenancy.organisations o ON o.id = l.organisation_id
       WHERE l.user_id = app.current_user_id()
       ORDER BY (l.status IN ('claimed', 'verified')) DESC, l.claimed_at DESC`,

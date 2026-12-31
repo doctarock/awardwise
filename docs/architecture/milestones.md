@@ -26,7 +26,7 @@ of it is placeholder-only.
 
 > **014 is set aside** for now (product owner, 2026-12-16). The work done, everything but a payment provider, is on the local branch `billing`.
 >
-> **015 status:** built: closing an account (ADR-0029), backups with a restore drill (ADR-0030), CI on GitHub Actions, monitoring with error reports (ADR-0031), and an internal security and privacy review ([findings](../security/review-2026-12.md)); an outside penetration test is still needed; two-step verification (ADR-0032); retention limits (ADR-0033); and encryption at rest for payroll uploads and evidence files (ADR-0034). Not started: deleting an organisation (with deleting employee and pay records after 7 years), load tests, time-limited support access.
+> **015 status:** built: closing an account (ADR-0029), backups with a restore drill (ADR-0030), CI on GitHub Actions, monitoring with error reports (ADR-0031), and an internal security and privacy review ([findings](../security/review-2026-12.md)); an outside penetration test is still needed; two-step verification (ADR-0032); retention limits (ADR-0033); and encryption at rest for payroll uploads and evidence files (ADR-0034); and closing and deleting an organisation, with employee and pay records deleted after 7 years (ADR-0035). Not started: load tests, time-limited support access.
 
 ## Initial vertical slice (from Milestone 003 onward)
 

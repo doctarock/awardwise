@@ -46,7 +46,8 @@ function report(r) {
   say(`Sessions ended: ${r.sessionsEnded}. Everyone signs in again.`);
   const c = r.closures;
   say(`Accounts closed since the backup, now closed again: ${c.closed.length}.`);
-  if (!c.previousDatabase) say(`The previous database could not be read, so accounts closed after backup ${c.newerBackups[0] ?? r.id} are not known.`);
+  say(`Organisations deleted since the backup, now deleted again: ${c.organisationsDeleted.length}.`);
+  if (!c.previousDatabase) say(`The previous database could not be read, so accounts closed and organisations deleted after backup ${c.newerBackups[0] ?? r.id} are not known.`);
   for (const x of c.refused) say(`Still open, close by hand: ${x.id} (${x.reason})`);
 }
 
