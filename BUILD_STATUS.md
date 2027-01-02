@@ -602,8 +602,23 @@ Decisions in [ADR-0028](docs/decisions/0028-payroll-data.md). Migration `0019_pa
 **Defects found in the browser check and fixed:** the import page scrolled sideways on a phone (a long select option; grid items and selects now shrink); capabilities showed raw keys, now labels in a fixed order.
 
 **Not built (ADR-0028):**
-* **a first live provider**: needs a choice (Employment Hero, Xero, MYOB, Deputy) and an account or sandbox to verify its current API; its credentials need encryption at rest;
+* **a first live provider**: chosen by the employer since ADR-0037 (below), with sign-in and encrypted tokens built; each provider needs a sandbox to verify its current API;
 * public holidays from payroll data; break minutes without times; leave modelling; payroll data retention and deletion (015).
+
+### 🟡 Milestone 013 — Payroll integrations (choosing a provider)
+Decisions in [ADR-0037](docs/decisions/0037-payroll-providers.md). Migration `0029_payroll_providers`. OpenAPI v0.26.0. Product owner's decision (2027-01-01): the employer chooses their payroll provider.
+
+**What was built:**
+* **A list of providers** (CSV, Employment Hero, Xero, MYOB, Deputy), each available, not set up on this server, or not built yet, with the reason. The portal shows the ones that cannot be chosen, greyed out with the reason. All four are "not built" until each is tested against the provider's live system.
+* **Signing in to a provider:** OAuth 2.0 authorisation code with PKCE. The state is single-use, lasts 10 minutes, is stored only as a hash, and works only for the person who started it (row policy and code). The provider sends the person back to `/portal/`, which clears the code from the address bar and finishes the sign-in.
+* **Tokens** encrypted with `DATA_ENCRYPTION_KEY`, never returned, kept out of row history, jobs and the audit log, refreshed shortly before they expire and saved at once, deleted on disconnect.
+* **Requests to providers:** HTTPS to the provider's own origins only, no redirects, 5 MB and a time limit per response, at most 500 requests per sync, errors without the provider's answer.
+* **Syncs** (`Sync now`, and after sign-in) run in the worker for the person who asked, checked again there. Every response is kept as a raw payload (encrypted); the rows go through the same checks and writes as a CSV import, all or nothing. Only new or changed pay runs are read, up to 26 a sync.
+* **A stand-in provider** for tests and development, refused in production.
+
+**Tests:** `tests/integration/payroll-providers.test.js` (14, against a stand-in provider on a loopback port: the list; sign-in end to end; another member, a reused or late state; tokens encrypted and never returned; refresh; a sync, a re-sync reading only changes, a bad record failing everything; a member who lost the permission; disconnect), `tests/unit/payroll-providers.test.js` (8: the request guards, OAuth helpers, settings). The isolation fixtures cover both new tables. **Mutation checks**, all 22 caught and reverted (two only after a test aimed at each layer was added): another member finishing a sign-in (code, then row policy); a state used twice or late; no PKCE; a token stored in the clear; no refresh, or refreshed tokens not kept; redirects followed; any origin, or plain HTTP; no size cap; the provider's answer in an error; the worker skipping the permission check; rows written despite problems; responses not kept; every pay run re-read; disconnect keeping tokens; the stand-in allowed in production; an unbuilt provider offered; who signed in not stamped; a sync without signing in.
+
+**Not built:** the four adapters (each needs a sandbox and an API client registered with the provider); scheduled syncs; revoking at the provider on disconnect; webhooks; choosing among several provider accounts.
 
 ### ⏸ Milestone 014 — Billing (set aside)
 Set aside for now by the product owner on 2026-12-16. Everything but a payment provider was built and tested; it is kept on the local branch `billing` and is not part of this branch. Resuming means rebasing and renumbering its migration and ADR.
@@ -677,7 +692,7 @@ The findings, what was reviewed and where personal information is held and goes:
 
 **Tests:** `tests/security/client-address.test.js` (2) and 2 in `tests/unit/http-utils.test.js`; each failed on the code before the fix (request 21 was accepted, and registration answered 500). The schema check failed when `payroll` was taken out of its list.
 
-**Open, in order of importance:** ~~no second sign-in factor~~ (built next, see below); ~~nothing personal expires~~ (built, ADR-0033); ~~payroll uploads kept in full, unencrypted at the application level~~ (encrypted, ADR-0034); ~~full IP addresses kept~~ (shortened after 90 days); registration reveals that an address has an account (decision needed); no breached-password screening; throttle keys are unsalted hashes. Before launch: a privacy policy and collection notice naming the mail provider and hosting (product owner, with legal advice).
+**Open, in order of importance:** ~~no second sign-in factor~~ (built next, see below); ~~nothing personal expires~~ (built, ADR-0033); ~~payroll uploads kept in full, unencrypted at the application level~~ (encrypted, ADR-0034); ~~full IP addresses kept~~ (shortened after 90 days); ~~registration reveals that an address has an account~~ (hidden, ADR-0036); no breached-password screening; throttle keys are unsalted hashes. Before launch: a privacy policy and collection notice naming the mail provider and hosting (product owner, with legal advice).
 
 ### 🟡 Milestone 015 — Production readiness (two-step verification)
 Decisions in [ADR-0032](docs/decisions/0032-two-step-verification.md). Migration `0023_two_factor`. OpenAPI v0.21.0. New settings `MFA_ENCRYPTION_KEY` (secret; required in production), `MFA_ISSUER`, `MFA_REQUIRE_STAFF` (must be true in production).
@@ -747,17 +762,32 @@ Decisions in [ADR-0035](docs/decisions/0035-organisation-closure.md). Migration 
 
 **Not built:** reopening by AwardWise staff; deleting audit events of deleted organisations; splitting a large download.
 
-## Current milestone
-**Milestone 015** (production readiness) has started: people can close their account (ADR-0029), backups can be made, restored and rehearsed (ADR-0030), CI runs on GitHub Actions, failures are recorded and watched (ADR-0031), the code has had a security and privacy review, accounts can use two-step verification, required for staff (ADR-0032), personal information past its period is deleted on a schedule (ADR-0033), and payroll uploads and evidence files are encrypted at rest (ADR-0034), and an organisation can be closed and is then deleted, with records past 7 years deleted in open ones (ADR-0035). **Milestone 014** (billing) is set aside. **Milestone 013** (payroll data, ADR-0028) is built except a first live provider: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+### 🟡 Milestone 015 — Production readiness (signing up without revealing accounts)
+Decisions in [ADR-0036](docs/decisions/0036-registration-without-enumeration.md). Migration `0028_registration_links`. OpenAPI v0.25.0. Product owner's decision (2027-01-01): signing up should hide whether an address already has an account. Closes S6 of the security review.
 
-## Test results (2026-12-28, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
+**What was built:**
+* **Sign-up always answers "check your email"** (202, the same body either way) and creates no account or session. It stores a pending registration with the password already hashed, and queues one email. It does not look up whether the address has an account.
+* **The sender decides:** a new address gets a single-use link valid for 24 hours (minted at send time, only its hash stored); an address with an account gets a notice with sign-in and reset links and no token. Neither repeats the name typed in.
+* **Opening the link** (`POST /identity/register/complete`, after a button press on the account page) creates the account with the address verified and signs the person in. Other pending sign-ups for the address are withdrawn. A late or reused link, or an address taken since, gets the usual 400.
+* The application **can no longer create accounts directly** (insert grant and policy on `identity.users` removed). It can add a pending registration but not read one; the notify role never sees the password hash.
+* Limits: 20 sign-ups an hour per client address, as before, plus 5 an hour per email address. Without email, sign-up answers 503. `.env.example` now uses the file mail driver.
+* Pending registrations are deleted a day after they expire (retention sweep).
+
+**Tests:** 6 in `tests/integration/api-identity.test.js`, replacing 2 (no account or session before the link; same answer and nothing changed for a taken address; two links, only one account; expired link; per-address limit; 503 without email), 4 new in `tests/integration/notifications.test.js` (the link email and token hash; the notice, with no token; suppressed without mail; the app role refused). The test helper now signs up through the link. The verification tests use accounts that ask for a link, as accounts made before this change do. One more retention test. **Mutation checks**, all 15 caught and reverted: a taken address answered differently; no per-address limit; sign-up without mail; the link not verifying the address; an expired link working; other sign-ups for the address kept; a taken address's password replaced; the app keeping its insert on accounts or reading pending registrations; the notify role reading the password hash; a link sent to a taken address; the new-account email sent to everyone; the token in the job result; registrations never deleted.
+
+**Not built:** a sign-up that continues an invitation opened in another tab (the person opens the invitation link again).
+
+## Current milestone
+**Milestone 015** (production readiness) has started: people can close their account (ADR-0029), backups can be made, restored and rehearsed (ADR-0030), CI runs on GitHub Actions, failures are recorded and watched (ADR-0031), the code has had a security and privacy review, accounts can use two-step verification, required for staff (ADR-0032), personal information past its period is deleted on a schedule (ADR-0033), and payroll uploads and evidence files are encrypted at rest (ADR-0034), an organisation can be closed and is then deleted, with records past 7 years deleted in open ones (ADR-0035), and signing up no longer reveals whether an address has an account (ADR-0036). **Milestone 014** (billing) is set aside. **Milestone 013** (payroll data, ADR-0028 and ADR-0037) is built except the providers themselves: CSV import through a column mapping, raw payloads kept, pay codes mapped by a person, pay runs assessed; employers choose a provider from a list, and sign-in, encrypted tokens and read-only syncs are built against a stand-in. **Milestone 012** (employee portal, ADR-0027) is complete at `/my/`: employees see their own records, entitlements, progression and the pay checks employers share, raise disputes, and download their records. **Milestone 011** (employer portal, ADR-0026) is complete at `/portal/`. **Milestones 004 to 010** are complete. **Investigations of award changes** (ADR-0019) are built on the local Evidence Desk service and verified live with the rules reasoner. **Milestone 008** (classification) is complete, with an OpenAI-compatible provider (ADR-0025). **Milestone 006** is complete: SYNTHETIC hand-worked cases in CI, and 10 MA000001 cases from the award text run against real data (ADR-0024). Official data is published at once, flagged unreviewed (ADR-0022), with a generated base rule set (ADR-0023); MA000001 is calculable in dev, unreviewed. See "Next recommended task".
+
+## Test results (2027-01-01, Windows 11, Node 22.14.0, PostgreSQL 16 in Docker)
 
 | Suite | Command | Tests | Result |
 |---|---|---|---|
-| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements; monitoring; authenticator codes; data encryption) | `npm run test:unit` | 275 | ✅ 275 pass |
-| Integration (real DB and HTTP; local fixture server, no live network; employer and employee portal acceptance; payroll; account closure; backups and restores; monitoring; two-step verification; retention limits; encrypted payroll uploads and evidence files; closing an organisation and the 7-year limit) | `npm run test:integration` | 334 | ✅ 334 pass |
+| Unit (incl. parser regression fixtures; SMTP client against a local test server; CSV and import plan; entitlements; monitoring; authenticator codes; data encryption; payroll provider requests and sign-in) | `npm run test:unit` | 283 | ✅ 283 pass |
+| Integration (real DB and HTTP; local fixture server, no live network; employer and employee portal acceptance; payroll; account closure; backups and restores; monitoring; two-step verification; retention limits; encrypted payroll uploads and evidence files; closing an organisation and the 7-year limit; signing up through an emailed link; payroll providers against a stand-in) | `npm run test:integration` | 357 | ✅ 357 pass |
 | Security (tenant isolation, route catalogue, knowledgebase integrity, ingest role, extractions, publication policies, unreviewed publication and generated rule sets, notify role and email links, employment links and personal records, employee access, sharing and disputes; payroll guards; account closure; client address behind a proxy; two-step verification and staff powers; encrypted payroll uploads and evidence files; closing an organisation) | `npm run test:security` | 184 | ✅ 184 pass |
-| Syntax | `npm run check` | 239 files | ✅ |
+| Syntax | `npm run check` | 248 files | ✅ |
 
 **Milestone 007 verification:**
 * **Mutation checks**, each caught and then reverted:
@@ -906,7 +936,7 @@ Decisions in [ADR-0035](docs/decisions/0035-organisation-closure.md). Migration 
 * Staff cannot see each other's names (identity RLS), so policies show "you" or a short user id.
 * The employer portal's organisation switcher is a single list; with many organisations it is long. The account header now shows one "Employer portal" link instead of every organisation.
 * Archived evidence is kept until the account is closed (ADR-0029); a single item cannot be deleted.
-* All limitations listed for 001–002 still apply (enumeration via registration, in-memory global rate limit, etc.).
+* All limitations listed for 001–002 still apply (in-memory global rate limit, etc.). Registration no longer reveals accounts (ADR-0036).
 * Every backup is complete on its own, so time and space grow with the stored files. AwardWise does not copy backups off the machine.
 
 ## Next recommended task
@@ -922,5 +952,5 @@ Decisions in [ADR-0035](docs/decisions/0035-organisation-closure.md). Migration 
 6. **Try the employer portal** at `/portal/` (sign in, create or choose an organisation). Real classification needs criteria in the award's rule set; MA000001's generated rule set has none, so the portal explains that instead of listing candidates.
 7. **Try the employee portal** at `/my/`. An employee sees a pay check only after the employer shares it from the assessment page (final; a reassessment stays shared).
 8. **Try payroll import** at `/portal/` → Payroll: connect a CSV source, import a pay run export, map its pay codes, then assess the pay run.
-9. **Product owner decision for 013:** which payroll provider to connect first (Employment Hero, Xero, MYOB or Deputy), and an account or sandbox to verify its current API against. Until then only CSV import is offered.
-10. **Next in order:** the rest of 015: load tests and time-limited support access (an outside penetration test and the deployment items need people and hosting); or 013's provider once an account is available.
+9. **Product owner actions for 013:** for each payroll provider to offer (Employment Hero, Xero, MYOB, Deputy), a sandbox or test account and an API client registered with the redirect address `https://<host>/portal/`. Each is then built and tested against it (ADR-0037). Until then only CSV import can be chosen.
+10. **Next in order:** the rest of 015: load tests and time-limited support access (an outside penetration test and the deployment items need people and hosting); or 013's providers once a sandbox is available.

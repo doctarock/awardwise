@@ -173,12 +173,14 @@ function registerView() {
     field('Email', 'email', { type: 'email', required: true, autocomplete: 'email' }),
     field('Password (at least 12 characters)', 'password', { type: 'password', required: true, minlength: 12, autocomplete: 'new-password' }),
     h('div', { class: 'actions' }, h('button', { type: 'submit' }, 'Create account')));
+  // The answer is the same whether or not the address has an account (ADR-0036); the email says which.
   form.addEventListener('submit', submitting(form, async (input) => {
     const r = await api('POST', '/api/v1/identity/register', input);
-    csrf = r.data.csrfToken;
-    history.replaceState(null, '', sessionStorage.getItem(INVITE_KEY) ? '#/accept-invitation' : '#/account');
-    await boot();
-    flash('Account created. We sent you an email to confirm your address.');
+    show(h('section', {}, h('h1', {}, 'Check your email'),
+      h('p', {}, `We sent an email to ${r.data.email}. Open the link in it to finish creating your account.`),
+      h('p', { class: 'muted' }, `The link works once and expires in ${r.data.linkExpiresInHours} hours. If the address already has an AwardWise account, the email says so instead, and you can sign in or reset your password.`),
+      sessionStorage.getItem(INVITE_KEY) ? h('p', {}, 'Once your account is ready, open the invitation link from your employer again to accept it.') : null,
+      h('p', {}, h('a', { href: '#/sign-in' }, 'Back to sign in'))));
   }));
   show(h('section', {}, h('h1', {}, 'Create an account'),
     h('p', { class: 'muted' }, 'Your AwardWise account belongs to you, not to an employer. You keep it if you change jobs.'),
@@ -211,6 +213,32 @@ function resetPasswordView(token) {
     signInView('Your password has been changed and you have been signed out everywhere. Sign in with your new password.');
   }));
   show(h('section', {}, h('h1', {}, 'Choose a new password'), h('p', { class: 'muted' }, 'Setting a new password signs you out on every device.'), form));
+}
+
+/** The link from the sign-up email (ADR-0036). A button, so a mail scanner opening the link creates nothing. */
+function finishRegistrationView(token) {
+  setSignedOut();
+  if (!token) {
+    show(h('section', {}, h('h1', {}, 'Finish creating your account'), h('p', {}, 'This page needs the link from your email. '), h('a', { href: '#/register' }, 'Sign up again')));
+    return;
+  }
+  const button = h('button', { type: 'button', onclick: (e) => guarded(async () => {
+    try {
+      const r = await api('POST', '/api/v1/identity/register/complete', { token });
+      csrf = r.data.csrfToken;
+      history.replaceState(null, '', sessionStorage.getItem(INVITE_KEY) ? '#/accept-invitation' : '#/account');
+      await boot();
+      flash('Your account is ready.');
+    } catch (err) {
+      if (err.status !== 400) throw err;
+      show(h('section', {}, h('h1', {}, 'We could not create your account'), h('p', {}, err.message),
+        h('p', { class: 'muted' }, 'If you already have an account, sign in or reset your password.'),
+        h('div', { class: 'actions' }, h('a', { href: '#/sign-in', class: 'button' }, 'Sign in'), h('a', { href: '#/register', class: 'button secondary' }, 'Sign up again'))));
+    }
+  }, e.currentTarget) }, 'Create my account');
+  show(h('section', {}, h('h1', {}, 'Finish creating your account'),
+    h('p', {}, 'Your email address is confirmed by this link. Create the account to sign in.'),
+    h('div', { class: 'actions' }, button)));
 }
 
 async function verifyEmailView(token) {
@@ -525,6 +553,7 @@ async function acceptInvitationView(token) {
 const PUBLIC = {
   'sign-in': () => signInView(),
   register: () => registerView(),
+  'finish-registration': () => finishRegistrationView(takeToken('finish-registration')),
   'forgot-password': () => forgotPasswordView(),
   'reset-password': () => resetPasswordView(takeToken('reset-password')),
   'verify-email': () => verifyEmailView(takeToken('verify-email')),

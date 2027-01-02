@@ -1,7 +1,7 @@
 import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appPool, ownerPool, resetTestDatabase, truncateAll } from '../helpers/db.js';
-import { startApi } from '../helpers/api.js';
+import { mintRegistrationToken, startApi } from '../helpers/api.js';
 
 let pool;
 let api;
@@ -18,30 +18,125 @@ after(async () => {
   await pool.end();
 });
 
-test('register creates an account and a session with a secure cookie', async () => {
+async function ownerQuery(sql, params) {
+  const owner = ownerPool();
+  try {
+    return (await owner.query(sql, params)).rows;
+  } finally {
+    await owner.end();
+  }
+}
+
+test('signing up gives no account or session; the emailed link creates both, with the address verified', async () => {
   const c = api.client();
   const r = await c.post('/api/v1/identity/register', { email: 'New.User@Example.TEST', password: PASSWORD, displayName: 'New User' });
-  assert.equal(r.status, 201);
-  assert.equal(r.body.data.user.email, 'new.user@example.test');
-  assert.ok(r.body.data.csrfToken);
-  const cookie = r.headers.get('set-cookie');
-  assert.match(cookie, /^aw_session=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/);
+  assert.equal(r.status, 202);
+  assert.deepEqual(r.body.data, { email: 'new.user@example.test', linkExpiresInHours: 24 });
+  assert.equal(r.headers.get('set-cookie'), null);
+  assert.equal((await c.get('/api/v1/identity/me')).status, 401);
+  assert.equal((await ownerQuery("SELECT count(*)::int AS n FROM identity.users WHERE email = 'new.user@example.test'"))[0].n, 0);
+  const [pending] = await ownerQuery("SELECT id, password_hash, token_hash, extract(epoch FROM expires_at - created_at)::int AS ttl FROM identity.registrations WHERE email = 'new.user@example.test'");
+  assert.match(pending.password_hash, /^scrypt\$/);
+  assert.equal(pending.token_hash, null, 'no token until the sender mints it');
+  assert.equal(pending.ttl, 24 * 3600);
+  const [job] = await ownerQuery("SELECT queue, payload FROM platform.jobs WHERE job_type = 'notify.send_registration'");
+  assert.deepEqual(job, { queue: 'notify', payload: { registrationId: pending.id } });
+  // A password login does nothing before the link is opened.
+  assert.equal((await api.client().post('/api/v1/identity/login', { email: 'new.user@example.test', password: PASSWORD })).status, 401);
+
+  const token = await mintRegistrationToken('new.user@example.test');
+  const done = await c.post('/api/v1/identity/register/complete', { token });
+  assert.equal(done.status, 201);
+  assert.equal(done.body.data.user.email, 'new.user@example.test');
+  assert.equal(done.body.data.user.emailVerified, true);
+  assert.ok(done.body.data.csrfToken);
+  assert.match(done.headers.get('set-cookie'), /^aw_session=[A-Za-z0-9_-]{43}; Path=\/; Max-Age=\d+; HttpOnly; SameSite=Lax$/);
   const me = await c.get('/api/v1/identity/me');
   assert.equal(me.status, 200);
   assert.equal(me.body.data.user.displayName, 'New User');
   assert.deepEqual(me.body.data.organisations, []);
+  assert.equal((await ownerQuery("SELECT count(*)::int AS n FROM identity.registrations"))[0].n, 0, 'the pending registration is gone');
+  assert.equal((await ownerQuery("SELECT count(*)::int AS n FROM audit.events WHERE action = 'identity.registered'"))[0].n, 1);
+
+  const again = await api.client().post('/api/v1/identity/register/complete', { token });
+  assert.equal(again.status, 400);
+  assert.match(again.body.error.message, /invalid, has already been used, or has expired/);
+  for (const bad of ['not-a-token', 'A'.repeat(43)]) {
+    assert.equal((await api.client().post('/api/v1/identity/register/complete', { token: bad })).status, 400);
+  }
 });
 
-test('registration validates input and rejects duplicates', async () => {
+test('signing up with an address that has an account answers exactly as for a new one, and changes nothing', async () => {
   const c = api.client();
   const weak = await c.post('/api/v1/identity/register', { email: 'a@example.test', password: 'short', displayName: 'A' });
   assert.equal(weak.status, 400);
   assert.deepEqual(weak.body.error.details, [{ field: 'password', message: 'must be at least 12 characters' }]);
   const extra = await c.post('/api/v1/identity/register', { email: 'a@example.test', password: PASSWORD, displayName: 'A', role: 'admin' });
   assert.equal(extra.status, 400);
-  await c.register('dup@example.test');
-  const dup = await api.client().post('/api/v1/identity/register', { email: 'DUP@example.test', password: PASSWORD, displayName: 'B' });
-  assert.equal(dup.status, 409);
+
+  await api.client().register('dup@example.test', 'Original Name');
+  const fresh = await api.client().post('/api/v1/identity/register', { email: 'fresh@example.test', password: 'another-password-456', displayName: 'B' });
+  const dup = await api.client().post('/api/v1/identity/register', { email: 'DUP@example.test', password: 'another-password-456', displayName: 'B' });
+  assert.equal(dup.status, fresh.status);
+  assert.deepEqual(Object.keys(dup.body.data), Object.keys(fresh.body.data));
+  assert.equal(dup.body.data.linkExpiresInHours, fresh.body.data.linkExpiresInHours);
+  assert.equal(dup.headers.get('set-cookie'), null);
+  assert.equal(dup.headers.get('content-length'), String(Number(fresh.headers.get('content-length')) - 'fresh'.length + 'dup'.length));
+
+  // The account is untouched: the old password works, the new one does not, the name is unchanged.
+  const ok = api.client();
+  assert.equal((await ok.post('/api/v1/identity/login', { email: 'dup@example.test', password: PASSWORD })).status, 200);
+  assert.equal((await ok.get('/api/v1/identity/me')).body.data.user.displayName, 'Original Name');
+  assert.equal((await api.client().post('/api/v1/identity/login', { email: 'dup@example.test', password: 'another-password-456' })).status, 401);
+
+  // Even a link for that registration creates nothing, and clears the pending sign-ups for the address.
+  const token = await mintRegistrationToken('dup@example.test');
+  assert.equal((await api.client().post('/api/v1/identity/register/complete', { token })).status, 400);
+  assert.equal((await ownerQuery("SELECT count(*)::int AS n FROM identity.users WHERE email = 'dup@example.test'"))[0].n, 1);
+  assert.equal((await ownerQuery("SELECT count(*)::int AS n FROM identity.registrations WHERE email = 'dup@example.test'"))[0].n, 0);
+});
+
+test('of two links for one address, only the first opened creates the account', async () => {
+  await api.client().post('/api/v1/identity/register', { email: 'twice@example.test', password: PASSWORD, displayName: 'First' });
+  const first = await mintRegistrationToken('twice@example.test');
+  await api.client().post('/api/v1/identity/register', { email: 'twice@example.test', password: 'second-password-789', displayName: 'Second' });
+  const second = await mintRegistrationToken('twice@example.test');
+  assert.equal((await api.client().post('/api/v1/identity/register/complete', { token: second })).status, 201);
+  assert.equal((await ownerQuery("SELECT count(*)::int AS n FROM identity.registrations WHERE email = 'twice@example.test'"))[0].n, 0, 'the other sign-up is withdrawn');
+  assert.equal((await api.client().post('/api/v1/identity/register/complete', { token: first })).status, 400);
+  const [u] = await ownerQuery("SELECT display_name FROM identity.users WHERE email = 'twice@example.test'");
+  assert.equal(u.display_name, 'Second');
+});
+
+test('an expired registration link creates nothing', async () => {
+  await api.client().post('/api/v1/identity/register', { email: 'late@example.test', password: PASSWORD, displayName: 'Late' });
+  const token = await mintRegistrationToken('late@example.test');
+  await ownerQuery("UPDATE identity.registrations SET created_at = now() - interval '25 hours', expires_at = now() - interval '1 hour' WHERE email = 'late@example.test'");
+  assert.equal((await api.client().post('/api/v1/identity/register/complete', { token })).status, 400);
+  assert.equal((await ownerQuery("SELECT count(*)::int AS n FROM identity.users WHERE email = 'late@example.test'"))[0].n, 0);
+});
+
+test('sign-ups are limited per address, whether or not it has an account', async () => {
+  await api.client().register('limited@example.test');
+  for (const email of ['limited@example.test', 'unused@example.test']) {
+    const statuses = [];
+    for (let i = 0; i < 6; i++) {
+      statuses.push((await api.client().post('/api/v1/identity/register', { email, password: PASSWORD, displayName: 'L' })).status);
+    }
+    // limited@ already used one sign-up of its 5 when its account was made.
+    assert.deepEqual(statuses, email === 'unused@example.test' ? [202, 202, 202, 202, 202, 429] : [202, 202, 202, 202, 429, 429]);
+  }
+});
+
+test('without email, signing up is refused rather than creating an account it cannot confirm', async () => {
+  const noMail = await startApi(pool, { MAIL_DRIVER: 'disabled' });
+  try {
+    const r = await noMail.client().post('/api/v1/identity/register', { email: 'nomail@example.test', password: PASSWORD, displayName: 'N' });
+    assert.equal(r.status, 503);
+    assert.equal((await ownerQuery('SELECT count(*)::int AS n FROM identity.registrations'))[0].n, 0);
+  } finally {
+    await noMail.stop();
+  }
 });
 
 test('passwords are stored as scrypt hashes, never plaintext', async () => {

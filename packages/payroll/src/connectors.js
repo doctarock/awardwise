@@ -13,10 +13,12 @@
  * probe that fails is reported unavailable with the reason, never thrown
  * past the caller, and never claimed.
  *
- * Only the CSV connector exists. A provider connector is added only once it
- * has been built and tested against the provider's current API
- * (docs/architecture/external-dependencies.md).
+ * The CSV connector takes files. Provider connectors sign in to the
+ * provider (ADR-0037, providers/): each is offered only once it has been
+ * built and tested against the provider's current API
+ * (docs/architecture/external-dependencies.md), and set up on this server.
  */
+import { providerFor, providerList } from './providers/index.js';
 
 export const CAPABILITIES = Object.freeze(['pay_runs', 'pay_lines', 'timesheets', 'employees', 'pay_codes']);
 
@@ -32,6 +34,7 @@ const csv = Object.freeze({
   provider: 'csv',
   name: 'CSV file from any payroll system',
   readOnly: true,
+  connect: 'upload',
   declares: { pay_runs: 'upload', pay_lines: 'upload', timesheets: 'upload' },
   notes: {
     pay_runs: 'Each file names its pay runs by column, or by the period given with the import.',
@@ -45,18 +48,25 @@ const csv = Object.freeze({
   },
 });
 
-const CONNECTORS = new Map([[csv.provider, csv]]);
-
-export function connectorFor(provider) {
-  return CONNECTORS.get(provider) ?? null;
+/**
+ * The connector for a provider, if it can be used on this server: the CSV
+ * connector, or a provider adapter (whose discovery needs a signed-in client).
+ */
+export function connectorFor(provider, config = {}) {
+  if (provider === 'csv') return csv;
+  return providerFor(provider, config)?.adapter ?? null;
 }
 
-/** The catalogue, for the employer: what each connector can read and how. */
-export function catalogue() {
-  return [...CONNECTORS.values()].map((c) => ({
-    provider: c.provider, name: c.name, readOnly: c.readOnly,
+/**
+ * The catalogue, for the employer: every connector and provider, what each can
+ * read and how, and whether it can be chosen on this server (and if not, why).
+ */
+export function catalogue(config = {}) {
+  const entry = (c, availability = 'available', reason = null) => ({
+    provider: c.provider, name: c.name, readOnly: c.readOnly, connect: c.connect, availability, reason,
     capabilities: CAPABILITIES.map((key) => ({ key, label: CAPABILITY_LABELS[key], how: c.declares[key] ?? null, detail: c.notes?.[key] ?? null })),
-  }));
+  });
+  return [entry(csv), ...providerList(config).map((p) => entry(p, p.availability, p.reason))];
 }
 
 /**

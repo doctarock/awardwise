@@ -14,6 +14,7 @@ import { createNotifyModule } from '#notify/module.js';
 import { createInvestigationsModule } from '#investigations/module.js';
 import { createComplianceModule } from '#compliance/module.js';
 import { createPersonalModule } from '#personal/module.js';
+import { createPayrollModule } from '#payroll/module.js';
 import { createRetentionModule } from '#platform/retention.js';
 
 /** Platform-level handlers. `platform.noop` exists for smoke tests and operational checks. */
@@ -35,6 +36,7 @@ export function defaultModules(deps = {}) {
   if (deps.config) modules.push(createNotifyModule(deps));
   if (deps.config) modules.push(createInvestigationsModule(deps));
   if (deps.config) modules.push(createComplianceModule(deps));
+  if (deps.config) modules.push(createPayrollModule(deps));
   return modules;
 }
 

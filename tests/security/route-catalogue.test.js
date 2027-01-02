@@ -35,6 +35,7 @@ const PUBLIC_ROUTES = [
   'POST /api/v1/identity/password-reset',
   'POST /api/v1/identity/password-reset/confirm',
   'POST /api/v1/identity/register',
+  'POST /api/v1/identity/register/complete', // ADR-0036: the emailed link creates the account
 ];
 
 test('every route declares an auth level', () => {

@@ -18,4 +18,4 @@ The brief requires secure authentication with refresh and revocation handling, p
 ## Consequences
 * Each authenticated request makes one indexed lookup on `identity.sessions`.
 * MFA, email verification and password reset need an email provider and land in a later milestone. The session model will add an `mfa_verified_at` step-up marker then.
-* Registration reports duplicate emails with 409, which allows account enumeration through sign-up. This is accepted until email verification exists, when sign-up will respond identically either way.
+* Registration reports duplicate emails with 409, which allows account enumeration through sign-up. This is accepted until email verification exists, when sign-up will respond identically either way. *(Done in ADR-0036, 2027-01-01: sign-up answers the same either way, and the email says which.)*

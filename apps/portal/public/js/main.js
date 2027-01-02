@@ -224,6 +224,37 @@ async function refreshUnread() {
   } catch { /* the badge is best effort */ }
 }
 
+/**
+ * Back from signing in to a payroll provider (ADR-0037): the provider sends the
+ * person to /portal/?code=…&state=…. The code leaves the address bar at once.
+ */
+async function returnFromProvider() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('state')) return;
+  const code = q.get('code');
+  const providerState = q.get('state');
+  const problem = q.get('error');
+  history.replaceState(null, '', location.pathname);
+  const orgId = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\./.exec(providerState ?? '')?.[1];
+  if (!orgId || !state.me) {
+    flashAfter('The payroll provider sent you back, but this sign-in cannot be finished here. Sign in to AwardWise, then start again from the connection.', 'error');
+    return;
+  }
+  if (problem || !code) {
+    location.hash = `#/o/${orgId}/payroll`;
+    flashAfter(problem === 'access_denied' ? 'You did not allow AwardWise to read your payroll data, so nothing was connected.' : 'The payroll provider did not complete the sign-in. Nothing was connected.', 'error');
+    return;
+  }
+  try {
+    const r = await api('POST', `/api/v1/organisations/${orgId}/payroll/oauth/complete`, { code, state: providerState });
+    location.hash = `#/o/${orgId}/payroll/connections/${r.data.connection.id}`;
+    flashAfter('Signed in to the payroll provider. The first sync has started; refresh this page in a minute to see it.');
+  } catch (err) {
+    location.hash = `#/o/${orgId}/payroll`;
+    flashAfter(err.message, 'error');
+  }
+}
+
 async function boot() {
   try {
     const r = await api('GET', '/api/v1/identity/me');
@@ -238,6 +269,7 @@ async function boot() {
     if (err.status !== 401) flash(err.message, 'error');
     setSignedOut();
   }
+  await returnFromProvider();
   await route();
 }
 

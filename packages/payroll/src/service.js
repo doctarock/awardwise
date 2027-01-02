@@ -30,6 +30,11 @@ export { catalogue };
 
 export const toConnectionDto = (c) => ({
   id: c.id, provider: c.provider, label: c.label, status: c.status,
+  // Provider connections (ADR-0037): whether it is signed in to the provider, and as which of its accounts.
+  authorisation: c.provider === 'csv' ? null : {
+    signedIn: Boolean(c.token_authorised_at), providerAccount: c.token_tenant_name ?? null,
+    authorisedBy: c.token_authorised_by ?? null, authorisedAt: c.token_authorised_at ?? null, refreshedAt: c.token_refreshed_at ?? null,
+  },
   mappings: c.settings?.mappings ?? {},
   capabilities: c.capabilities ?? null, capabilitiesDiscoveredAt: c.capabilities_discovered_at,
   createdBy: c.created_by, createdAt: c.created_at, updatedAt: c.updated_at, disconnectedAt: c.disconnected_at,
@@ -43,18 +48,25 @@ const CONNECTION_SELECT = `
   SELECT c.*,
          (SELECT count(*) FROM payroll.pay_codes p WHERE p.organisation_id = c.organisation_id AND p.connection_id = c.id AND p.category IS NULL) AS unmapped_pay_codes,
          (SELECT count(*) FROM payroll.employee_matches m WHERE m.organisation_id = c.organisation_id AND m.connection_id = c.id AND m.employment_id IS NULL) AS unmatched_employees,
-         s.started_at AS last_sync_at, s.kind AS last_sync_kind, s.status AS last_sync_status
+         s.started_at AS last_sync_at, s.kind AS last_sync_kind, s.status AS last_sync_status,
+         t.authorised_at AS token_authorised_at, t.authorised_by AS token_authorised_by, t.refreshed_at AS token_refreshed_at, t.external_tenant_name AS token_tenant_name
     FROM payroll.connections c
+    LEFT JOIN payroll.provider_tokens t ON t.organisation_id = c.organisation_id AND t.connection_id = c.id
     LEFT JOIN LATERAL (SELECT started_at, kind, status FROM payroll.sync_runs r
                         WHERE r.organisation_id = c.organisation_id AND r.connection_id = c.id ORDER BY started_at DESC LIMIT 1) s ON true`;
 
-export async function createConnection(c, organisationId, { provider, label }) {
-  const connector = connectorFor(provider);
-  if (!connector) throw new ValidationError('The request is invalid.', [{ field: 'provider', message: `is not an available connector: ${catalogue().map((x) => x.provider).join(', ')}` }]);
+export async function createConnection(c, organisationId, { provider, label }, { config = {} } = {}) {
+  const connector = connectorFor(provider, config);
+  if (!connector) {
+    const listed = catalogue(config).find((x) => x.provider === provider);
+    const available = catalogue(config).filter((x) => x.availability === 'available').map((x) => x.provider).join(', ');
+    throw new ValidationError('The request is invalid.', [{ field: 'provider', message: listed ? listed.reason : `is not a connector or provider; available here: ${available}` }]);
+  }
   const taken = (await c.query('SELECT 1 FROM payroll.connections WHERE organisation_id = $1 AND lower(btrim(label)) = lower(btrim($2))', [organisationId, label])).rows[0];
   if (taken) throw new ConflictError('A payroll connection already has that name.');
   const row = (await c.query('INSERT INTO payroll.connections (organisation_id, provider, label) VALUES ($1, $2, $3) RETURNING id', [organisationId, provider, label.trim()])).rows[0];
-  await discover(c, organisationId, row.id);
+  // A provider is asked what it provides once someone has signed in to it.
+  if (provider === 'csv') await discover(c, organisationId, row.id);
   return getConnection(c, organisationId, row.id);
 }
 
@@ -68,13 +80,13 @@ export async function getConnection(c, organisationId, id) {
   return toConnectionDto(row);
 }
 
-async function lockConnection(c, organisationId, id) {
+export async function lockConnection(c, organisationId, id) {
   const row = (await c.query('SELECT * FROM payroll.connections WHERE organisation_id = $1 AND id = $2 FOR UPDATE', [organisationId, id])).rows[0];
   if (!row) throw new NotFoundError();
   return row;
 }
 
-const activeOnly = (row) => {
+export const activeOnly = (row) => {
   if (row.status !== 'active') throw new ConflictError('This connection is disconnected; its history is kept, but nothing more is imported.');
   return row;
 };
@@ -90,12 +102,16 @@ export async function renameConnection(c, organisationId, id, { label }) {
 export async function disconnect(c, organisationId, id) {
   const row = await lockConnection(c, organisationId, id);
   if (row.status === 'active') await c.query("UPDATE payroll.connections SET status = 'disconnected' WHERE organisation_id = $1 AND id = $2", [organisationId, id]);
+  // The provider's tokens go at once (ADR-0037); the history stays.
+  await c.query('DELETE FROM payroll.provider_tokens WHERE organisation_id = $1 AND connection_id = $2', [organisationId, id]);
+  await c.query('DELETE FROM payroll.oauth_states WHERE organisation_id = $1 AND connection_id = $2', [organisationId, id]);
   return getConnection(c, organisationId, id);
 }
 
 /** Ask the source what this connection can provide, and keep the answer on the connection. */
 export async function discover(c, organisationId, id, deps = {}) {
   const row = activeOnly(await lockConnection(c, organisationId, id));
+  if (row.provider !== 'csv') throw new ConflictError('A provider connection is asked what it provides when it syncs.');
   const connector = connectorFor(row.provider);
   const { capabilities, error } = await discoverCapabilities(connector, { settings: row.settings, ...deps });
   await c.query('UPDATE payroll.connections SET capabilities = $3::jsonb, capabilities_discovered_at = now() WHERE organisation_id = $1 AND id = $2',
@@ -106,20 +122,11 @@ export async function discover(c, organisationId, id, deps = {}) {
 // ------------------------------------------------------------------ imports
 
 /**
- * Import a CSV file into a connection (or check it, with dryRun).
- * @param {{ kind: 'pay_lines'|'timesheets', csv: string, filename?: string, mapping?: object, period?: object, dryRun?: boolean }} input
+ * What a plan would do to a connection: pay runs it replaces, new and unmapped
+ * pay codes, employees matched now and left unmatched, and problems with pay
+ * runs already known. Reads only.
  */
-/**
- * @param {{ keys?: ReturnType<typeof import('#platform/encryption.js').dataKeys> }} [opts]
- *   With keys, the file is stored encrypted (ADR-0034).
- */
-export async function importCsv(c, organisationId, connectionId, input, { keys = null } = {}) {
-  const conn = activeOnly(await lockConnection(c, organisationId, connectionId));
-  if (conn.provider !== 'csv') throw new ConflictError('Files are imported into a CSV connection.');
-  const capability = input.kind === 'pay_lines' ? 'pay_lines' : 'timesheets';
-  if (conn.capabilities && conn.capabilities[capability]?.available !== true) throw new ConflictError(`This connection does not provide ${capability.replace('_', ' ')}.`);
-
-  const plan = planPayrollImport(input.csv, { kind: input.kind, mapping: input.mapping ?? conn.settings?.mappings?.[input.kind] ?? null, period: input.period ?? null });
+export async function analysePlan(c, organisationId, connectionId, kind, plan) {
   const problems = [...plan.problems];
   const warnings = [];
 
@@ -133,13 +140,13 @@ export async function importCsv(c, organisationId, connectionId, input, { keys =
       problems.push({ line: 0, field: 'payRunId', message: `pay run ${r.externalId} was imported before with the period ${isoDate(k.period_start)} to ${isoDate(k.period_end)}` });
     }
     if (days(r.periodStart, r.periodEnd) > MAX_ASSESSMENT_DAYS) warnings.push(`Pay run ${r.externalId} covers more than ${MAX_ASSESSMENT_DAYS} days, so it cannot be assessed as one period.`);
-    return { ...r, replaces: Boolean(k?.[POINTER[input.kind]]) };
+    return { ...r, replaces: Boolean(k?.[POINTER[kind]]) };
   });
 
   // Pay codes: new ones are unmapped until a person maps them.
   const codes = new Map((await c.query('SELECT id, code, name, category FROM payroll.pay_codes WHERE organisation_id = $1 AND connection_id = $2', [organisationId, connectionId])).rows.map((r) => [r.code, r]));
   const seenCodes = new Map();
-  if (input.kind === 'pay_lines') for (const r of plan.rows) if (!seenCodes.has(r.payCode) || (!seenCodes.get(r.payCode) && r.payCodeName)) seenCodes.set(r.payCode, r.payCodeName);
+  if (kind === 'pay_lines') for (const r of plan.rows) if (!seenCodes.has(r.payCode) || (!seenCodes.get(r.payCode) && r.payCodeName)) seenCodes.set(r.payCode, r.payCodeName);
   const newCodes = [...seenCodes.keys()].filter((code) => !codes.has(code));
   const unmappedCodes = [...seenCodes.keys()].filter((code) => !codes.get(code)?.category);
 
@@ -159,34 +166,36 @@ export async function importCsv(c, organisationId, connectionId, input, { keys =
   const unmatched = toMatch.filter((id) => !autoMatched.has(id)).map((id) => ({ externalId: id, name: seenEmployees.get(id).name }));
 
   const summary = {
-    kind: input.kind, rows: plan.rows.length, headers: plan.headers, mapping: plan.mapping,
+    kind, rows: plan.rows.length, headers: plan.headers, mapping: plan.mapping,
     payRuns,
-    ...(input.kind === 'pay_lines' ? { payCodes: { seen: seenCodes.size, new: newCodes, unmapped: unmappedCodes } } : {}),
+    ...(kind === 'pay_lines' ? { payCodes: { seen: seenCodes.size, new: newCodes, unmapped: unmappedCodes } } : {}),
     employees: { seen: seenEmployees.size, new: [...seenEmployees.keys()].filter((id) => !matches.has(id)).length, matchedNow: autoMatched.size, unmatched },
     warnings,
   };
-  if (input.dryRun) return { ...summary, valid: problems.length === 0, problems, preview: plan.rows.slice(0, 10) };
-  if (problems.length) {
-    throw new ValidationError('The file has problems; nothing was imported.', problems.map((p) => ({ field: p.field ? `line ${p.line}: ${p.field}` : `line ${p.line}`, message: p.message })));
-  }
+  const counts = {
+    rows: plan.rows.length, payRuns: payRuns.length, payRunsReplaced: payRuns.filter((r) => r.replaces).length,
+    employees: seenEmployees.size, employeesUnmatched: unmatched.length,
+    ...(kind === 'pay_lines' ? { payCodes: seenCodes.size, payCodesNew: newCodes.length, payCodesUnmapped: unmappedCodes.length } : {}),
+  };
+  return { problems, warnings, payRuns, known, codes, seenCodes, newCodes, matches, seenEmployees, autoMatched, summary, counts };
+}
 
-  // Write: the run, the exact file, codes, matches, pay runs, rows; then finish the run.
-  const run = (await c.query('INSERT INTO payroll.sync_runs (organisation_id, connection_id, kind) VALUES ($1, $2, $3) RETURNING id', [organisationId, connectionId, SYNC_KIND[input.kind]])).rows[0];
-  const payload = await storeRawPayload(c, keys, {
-    organisationId, syncRunId: run.id, ordinal: 0,
-    source: (input.filename || `${input.kind}.csv`).slice(0, 500), mediaType: 'text/csv; charset=utf-8', body: Buffer.from(input.csv, 'utf8'),
-  });
-
-  for (const code of newCodes) {
+/**
+ * Write a checked plan into a running sync run: new pay codes, matches, pay
+ * runs (pointing at this run), then the rows. `sourceOf(row)` names the raw
+ * payload and the place in it each row came from.
+ */
+export async function writePlan(c, organisationId, connectionId, runId, kind, plan, a, sourceOf) {
+  for (const code of a.newCodes) {
     await c.query('INSERT INTO payroll.pay_codes (organisation_id, connection_id, code, name, first_seen_sync_run_id) VALUES ($1, $2, $3, $4, $5)',
-      [organisationId, connectionId, code, seenCodes.get(code), run.id]);
+      [organisationId, connectionId, code, a.seenCodes.get(code), runId]);
   }
-  for (const [code, name] of seenCodes) {
-    if (name && codes.has(code) && !codes.get(code).name) await c.query('UPDATE payroll.pay_codes SET name = $3 WHERE organisation_id = $1 AND id = $2', [organisationId, codes.get(code).id, name]);
+  for (const [code, name] of a.seenCodes) {
+    if (name && a.codes.has(code) && !a.codes.get(code).name) await c.query('UPDATE payroll.pay_codes SET name = $3 WHERE organisation_id = $1 AND id = $2', [organisationId, a.codes.get(code).id, name]);
   }
-  for (const [externalId, e] of seenEmployees) {
-    const m = matches.get(externalId);
-    const employmentId = autoMatched.get(externalId) ?? null;
+  for (const [externalId, e] of a.seenEmployees) {
+    const m = a.matches.get(externalId);
+    const employmentId = a.autoMatched.get(externalId) ?? null;
     if (!m) {
       await c.query('INSERT INTO payroll.employee_matches (organisation_id, connection_id, external_id, external_name, employment_id, match_method) VALUES ($1, $2, $3, $4, $5, $6)',
         [organisationId, connectionId, externalId, e.name, employmentId, employmentId ? 'employee_number' : null]);
@@ -199,17 +208,18 @@ export async function importCsv(c, organisationId, connectionId, input, { keys =
   }
 
   const payRunIds = new Map();
-  for (const r of payRuns) {
-    const k = known.get(r.externalId);
+  for (const r of a.payRuns) {
+    // Another kind of this sync may have created it already.
+    const k = a.known.get(r.externalId) ?? (await c.query('SELECT id FROM payroll.pay_runs WHERE organisation_id = $1 AND connection_id = $2 AND external_id = $3', [organisationId, connectionId, r.externalId])).rows[0];
     if (k) {
-      await c.query(`UPDATE payroll.pay_runs SET ${POINTER[input.kind]} = $3, payment_date = coalesce($4, payment_date) WHERE organisation_id = $1 AND id = $2`,
-        [organisationId, k.id, run.id, r.paymentDate]);
+      await c.query(`UPDATE payroll.pay_runs SET ${POINTER[kind]} = $3, payment_date = coalesce($4, payment_date) WHERE organisation_id = $1 AND id = $2`,
+        [organisationId, k.id, runId, r.paymentDate]);
       payRunIds.set(r.externalId, k.id);
     } else {
       const created = (await c.query(
-        `INSERT INTO payroll.pay_runs (organisation_id, connection_id, external_id, period_start, period_end, payment_date, ${POINTER[input.kind]})
+        `INSERT INTO payroll.pay_runs (organisation_id, connection_id, external_id, period_start, period_end, payment_date, ${POINTER[kind]})
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-        [organisationId, connectionId, r.externalId, r.periodStart, r.periodEnd, r.paymentDate, run.id])).rows[0];
+        [organisationId, connectionId, r.externalId, r.periodStart, r.periodEnd, r.paymentDate, runId])).rows[0];
       payRunIds.set(r.externalId, created.id);
     }
   }
@@ -217,35 +227,59 @@ export async function importCsv(c, organisationId, connectionId, input, { keys =
   for (let i = 0; i < plan.rows.length; i += 1000) {
     const chunk = plan.rows.slice(i, i + 1000);
     const col = (f) => chunk.map(f);
-    if (input.kind === 'pay_lines') {
+    const src = chunk.map(sourceOf);
+    if (kind === 'pay_lines') {
       await c.query(
         `INSERT INTO payroll.pay_lines (organisation_id, pay_run_id, sync_run_id, raw_payload_id, raw_ref, external_employee_id, pay_code, description, units, rate, amount)
-         SELECT $1, t.p, $2, $3, t.r, t.e, t.c, t.d, t.u::numeric, t.rt::numeric, t.a::numeric
-           FROM unnest($4::uuid[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[]) AS t(p, r, e, c, d, u, rt, a)`,
-        [organisationId, run.id, payload.id, col((r) => payRunIds.get(r.payRunId)), col((r) => `line ${r.line}`), col((r) => r.employeeId),
+         SELECT $1, t.p, $2, t.pl, t.r, t.e, t.c, t.d, t.u::numeric, t.rt::numeric, t.a::numeric
+           FROM unnest($3::uuid[], $4::uuid[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[]) AS t(p, pl, r, e, c, d, u, rt, a)`,
+        [organisationId, runId, col((r) => payRunIds.get(r.payRunId)), src.map((x) => x.payloadId), src.map((x) => x.ref), col((r) => r.employeeId),
           col((r) => r.payCode), col((r) => r.description), col((r) => r.units), col((r) => r.rate), col((r) => r.amount)]);
     } else {
       await c.query(
         `INSERT INTO payroll.timesheet_entries (organisation_id, pay_run_id, sync_run_id, raw_payload_id, raw_ref, external_employee_id, starts_at, ends_at, breaks)
-         SELECT $1, t.p, $2, $3, t.r, t.e, t.s::timestamp, t.f::timestamp, t.b::jsonb
-           FROM unnest($4::uuid[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[]) AS t(p, r, e, s, f, b)`,
-        [organisationId, run.id, payload.id, col((r) => payRunIds.get(r.payRunId)), col((r) => `line ${r.line}`), col((r) => r.employeeId),
+         SELECT $1, t.p, $2, t.pl, t.r, t.e, t.s::timestamp, t.f::timestamp, t.b::jsonb
+           FROM unnest($3::uuid[], $4::uuid[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[]) AS t(p, pl, r, e, s, f, b)`,
+        [organisationId, runId, col((r) => payRunIds.get(r.payRunId)), src.map((x) => x.payloadId), src.map((x) => x.ref), col((r) => r.employeeId),
           col((r) => r.start), col((r) => r.end), col((r) => JSON.stringify(r.breaks))]);
     }
   }
+}
 
-  const counts = {
-    rows: plan.rows.length, payRuns: payRuns.length, payRunsReplaced: payRuns.filter((r) => r.replaces).length,
-    employees: seenEmployees.size, employeesUnmatched: unmatched.length,
-    ...(input.kind === 'pay_lines' ? { payCodes: seenCodes.size, payCodesNew: newCodes.length, payCodesUnmapped: unmappedCodes.length } : {}),
-  };
+/**
+ * Import a CSV file into a connection (or check it, with dryRun).
+ * @param {{ kind: 'pay_lines'|'timesheets', csv: string, filename?: string, mapping?: object, period?: object, dryRun?: boolean }} input
+ * @param {{ keys?: ReturnType<typeof import('#platform/encryption.js').dataKeys> }} [opts]
+ *   With keys, the file is stored encrypted (ADR-0034).
+ */
+export async function importCsv(c, organisationId, connectionId, input, { keys = null } = {}) {
+  const conn = activeOnly(await lockConnection(c, organisationId, connectionId));
+  if (conn.provider !== 'csv') throw new ConflictError('Files are imported into a CSV connection.');
+  const capability = input.kind === 'pay_lines' ? 'pay_lines' : 'timesheets';
+  if (conn.capabilities && conn.capabilities[capability]?.available !== true) throw new ConflictError(`This connection does not provide ${capability.replace('_', ' ')}.`);
+
+  const plan = planPayrollImport(input.csv, { kind: input.kind, mapping: input.mapping ?? conn.settings?.mappings?.[input.kind] ?? null, period: input.period ?? null });
+  const a = await analysePlan(c, organisationId, connectionId, input.kind, plan);
+  if (input.dryRun) return { ...a.summary, valid: a.problems.length === 0, problems: a.problems, preview: plan.rows.slice(0, 10) };
+  if (a.problems.length) {
+    throw new ValidationError('The file has problems; nothing was imported.', a.problems.map((p) => ({ field: p.field ? `line ${p.line}: ${p.field}` : `line ${p.line}`, message: p.message })));
+  }
+
+  // Write: the run, the exact file, codes, matches, pay runs, rows; then finish the run.
+  const run = (await c.query('INSERT INTO payroll.sync_runs (organisation_id, connection_id, kind) VALUES ($1, $2, $3) RETURNING id', [organisationId, connectionId, SYNC_KIND[input.kind]])).rows[0];
+  const payload = await storeRawPayload(c, keys, {
+    organisationId, syncRunId: run.id, ordinal: 0,
+    source: (input.filename || `${input.kind}.csv`).slice(0, 500), mediaType: 'text/csv; charset=utf-8', body: Buffer.from(input.csv, 'utf8'),
+  });
+  await writePlan(c, organisationId, connectionId, run.id, input.kind, plan, a, (r) => ({ payloadId: payload.id, ref: `line ${r.line}` }));
+
   await c.query("UPDATE payroll.sync_runs SET status = 'succeeded', counts = $3::jsonb, problems = $4::jsonb WHERE organisation_id = $1 AND id = $2",
-    [organisationId, run.id, JSON.stringify(counts), JSON.stringify(warnings.map((message) => ({ severity: 'warning', message })))]);
+    [organisationId, run.id, JSON.stringify(a.counts), JSON.stringify(a.warnings.map((message) => ({ severity: 'warning', message })))]);
   // The mapping that worked is kept for the next file of this kind.
   await c.query("UPDATE payroll.connections SET settings = jsonb_set(settings, '{mappings}', coalesce(settings->'mappings', '{}'::jsonb) || jsonb_build_object($3::text, $4::jsonb)) WHERE organisation_id = $1 AND id = $2",
     [organisationId, connectionId, input.kind, JSON.stringify(plan.mapping)]);
 
-  return { ...summary, valid: true, problems: [], syncRun: await getSyncRun(c, organisationId, run.id), rawPayload: { sha256: payload.sha256, byteSize: payload.byte_size } };
+  return { ...a.summary, valid: true, problems: [], syncRun: await getSyncRun(c, organisationId, run.id), rawPayload: { sha256: payload.sha256, byteSize: payload.byte_size } };
 }
 
 /** externalId → employmentId, for employee numbers that identify exactly one employment overlapping the employee's pay runs. */

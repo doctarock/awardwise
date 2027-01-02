@@ -100,7 +100,7 @@ Downloading a raw payload is audited as `report.exported`. Imports, mappings, ma
   * `tests/security/payroll.test.js` tests the guards;
   * the tenant-isolation suite covers all eight tables;
   * the employee-portal exit test covers the new routes automatically, and the employee sees none of them.
-* **A first live provider is not built.** It needs:
+* **A first live provider is not built.** (2027-01-01: providers are now chosen by the employer from a list, and what they share is built, in [ADR-0037](0037-payroll-providers.md); each provider still needs its sandbox.) It needs:
   * a choice of provider (Employment Hero, Xero, MYOB or Deputy, in `external-dependencies.md`);
   * an account or sandbox to verify its current API against.
 

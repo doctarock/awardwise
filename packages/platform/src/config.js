@@ -97,6 +97,12 @@ export const CONFIG_SCHEMA = {
   INVESTIGATION_SERVICE_TIMEOUT_MS: { type: 'int', min: 1000, max: 120_000, default: 15_000 },
   INVESTIGATION_POLL_INTERVAL_MS: { type: 'int', min: 500, max: 600_000, default: 5000 },
   INVESTIGATION_MAX_POLLS: { type: 'int', min: 1, max: 100_000, default: 720 },
+  // Payroll providers (ADR-0037). Each provider is offered once its adapter is tested and its API client is set here.
+  PAYROLL_PROVIDER_TIMEOUT_MS: { type: 'int', min: 1000, max: 120_000, default: 20_000 },
+  // A stand-in provider for development and tests (a loopback address); never in production.
+  PAYROLL_STAND_IN_URL: { type: 'url', protocols: ['http:', 'https:'] },
+  PAYROLL_STAND_IN_CLIENT_ID: { type: 'string' },
+  PAYROLL_STAND_IN_CLIENT_SECRET: { type: 'string', secret: true },
 
   // Email delivery (ADR-0013): disabled | file (development: .eml files) | smtp.
   MAIL_DRIVER: { type: 'enum', values: ['disabled', 'file', 'smtp'], default: 'disabled' },
@@ -267,7 +273,15 @@ export function loadConfig(env = process.env, options = {}) {
     }
   }
 
+  if (out.PAYROLL_STAND_IN_URL) {
+    if (!out.PAYROLL_STAND_IN_CLIENT_ID || !out.PAYROLL_STAND_IN_CLIENT_SECRET) {
+      problems.push('PAYROLL_STAND_IN_CLIENT_ID and PAYROLL_STAND_IN_CLIENT_SECRET (secret) are required when PAYROLL_STAND_IN_URL is set');
+    }
+    if (!isLocalHost(new URL(out.PAYROLL_STAND_IN_URL).hostname)) problems.push('PAYROLL_STAND_IN_URL must be on loopback or a private address');
+  }
+
   if (out.NODE_ENV === 'production') {
+    if (out.PAYROLL_STAND_IN_URL) problems.push('PAYROLL_STAND_IN_URL must not be set when NODE_ENV=production (it is a stand-in for tests)');
     if (!out.MFA_ENCRYPTION_KEY) problems.push('MFA_ENCRYPTION_KEY (secret) is required when NODE_ENV=production');
     if (!out.DATA_ENCRYPTION_KEY) problems.push('DATA_ENCRYPTION_KEY (secret) is required when NODE_ENV=production');
     if (!out.MFA_REQUIRE_STAFF) problems.push('MFA_REQUIRE_STAFF must be true when NODE_ENV=production');

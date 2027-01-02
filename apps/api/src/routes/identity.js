@@ -1,21 +1,24 @@
 /**
  * /api/v1/identity — accounts, login, sessions.
  *
- * Login responses never reveal whether an email address is registered.
+ * Neither signing up nor signing in reveals whether an email address has an
+ * account (ADR-0036).
  * With a second factor on (ADR-0032), the password alone gives a short
  * session that can only finish signing in.
  * Attempts are throttled per email and per client IP using a shared,
  * database-backed counter.
  */
 import { withTransaction } from '#platform/db.js';
-import { AuthenticationError, ConflictError, NotFoundError, RateLimitedError, ValidationError } from '#platform/errors.js';
+import {
+  AuthenticationError, ConflictError, NotFoundError, RateLimitedError, ServiceUnavailableError, ValidationError,
+} from '#platform/errors.js';
 import { serializeCookie } from '#platform/http/cookies.js';
 import { accepted, created, noContent, ok } from '#platform/http/responses.js';
 import { isUuid, validate } from '#platform/validation.js';
 import { recordAuditEvent } from '#audit/service.js';
 import {
-  authenticate, changePassword, clearThrottle, createSession, getCurrentUser, hitThrottle,
-  listSessions, registerUser, revokeSession, toUserDto, updateProfile,
+  authenticate, changePassword, clearThrottle, completeRegistration, createSession, getCurrentUser, hitThrottle,
+  listSessions, REGISTRATION_TTL_MINUTES, revokeSession, startRegistration, toUserDto, updateProfile,
 } from '#identity/service.js';
 import { closeAccount, previewClosure } from '#identity/closure.js';
 import {
@@ -30,6 +33,8 @@ export const LOGIN_LIMITS = {
   perEmail: { windowSeconds: 15 * 60, max: 10 },
   perIp: { windowSeconds: 15 * 60, max: 100 },
   register: { windowSeconds: 60 * 60, max: 20 },
+  // Each sign-up sends an email to the address (ADR-0036)
+  registerPerEmail: { windowSeconds: 60 * 60, max: 5 },
   // Email links (ADR-0013)
   verificationPerUser: { windowSeconds: 60 * 60, max: 5 },
   resetPerEmail: { windowSeconds: 60 * 60, max: 3 },
@@ -104,16 +109,32 @@ const throttleSecondFactor = (pool, ctx) => enforce(pool, throttleKey('mfa:user'
 export function registerIdentityRoutes(define, { pool, config }) {
   const scryptN = config.PASSWORD_SCRYPT_N;
 
+  // Always 202, whether or not the address has an account (ADR-0036): the
+  // email says which. The account is created when the emailed link is opened.
   define({
     method: 'POST', path: '/api/v1/identity/register', auth: 'public',
     handler: async (ctx) => {
       await enforce(pool, throttleKey('register:ip', ctx.ip), LOGIN_LIMITS.register);
       const input = validate(await ctx.body(), REGISTER_SHAPE);
-      const user = await registerUser(pool, input, { scryptN });
-      await withTransaction(pool, (c) => issueEmailToken(c, user.id, 'verify_email'), { settings: { 'app.user_id': user.id } });
-      const { token, session, cookie } = await startSession(ctx, pool, user.id);
+      if (config.MAIL_DRIVER === 'disabled') {
+        throw new ServiceUnavailableError('Creating an account needs email, which is not set up on this server.');
+      }
+      await enforce(pool, throttleKey('register:email', input.email), LOGIN_LIMITS.registerPerEmail);
+      await startRegistration(pool, input, { scryptN });
+      return accepted({ email: input.email, linkExpiresInHours: REGISTRATION_TTL_MINUTES / 60 });
+    },
+  });
+
+  define({
+    method: 'POST', path: '/api/v1/identity/register/complete', auth: 'public',
+    handler: async (ctx) => {
+      await enforce(pool, throttleKey('redeem:ip', ctx.ip), LOGIN_LIMITS.redeemPerIp);
+      const { token } = validate(await ctx.body(), VERIFY_SHAPE);
+      const user = await completeRegistration(pool, token);
+      if (!user) throw new ValidationError(INVALID_LINK, [{ field: 'token', message: 'cannot be used' }]);
+      const { token: sessionToken, session, cookie } = await startSession(ctx, pool, user.id);
       await recordAuditEvent(pool, { action: 'identity.registered', actorUserId: user.id, targetType: 'user', targetId: user.id, requestId: ctx.requestId, ip: ctx.ip });
-      const res = created({ user: toUserDto(user), csrfToken: csrfTokenFor(token), sessionExpiresAt: session.absolute_expires_at });
+      const res = created({ user: toUserDto(user), csrfToken: csrfTokenFor(sessionToken), sessionExpiresAt: session.absolute_expires_at });
       res.headers['set-cookie'] = cookie;
       return res;
     },

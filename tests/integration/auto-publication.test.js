@@ -275,8 +275,8 @@ describe('automatic publication from a feed', () => {
 describe('staff are notified (ADR-0013)', () => {
   test('every staff member is told about the automatic publication, each extraction awaiting a decision, and each change', async () => {
     // One verified publisher, to check that email follows the defaults (on for automatic publication only).
-    await owner.query('UPDATE identity.users SET email_verified_at = now() WHERE id = $1', [people.kb_publisher.user.id]);
-    const { handlers, subscriptions } = buildRegistry(defaultModules({ config: api.config, version: 'test' }));
+    await owner.query('UPDATE identity.users SET email_verified_at = CASE WHEN id = $1 THEN now() END', [people.kb_publisher.user.id]);
+    const { handlers, subscriptions } = buildRegistry(defaultModules({ config: { ...api.config, MAIL_DRIVER: 'disabled' }, version: 'test' }));
     const notifier = createWorker({ pool, logger: createLogger({ level: 'silent' }), handlers, subscriptions, workerId: 'autopub-notify', queues: ['notify'], concurrency: 2 });
     for (let i = 0; i < 30; i++) {
       await owner.query("UPDATE platform.jobs SET run_at = now() WHERE status = 'pending'");

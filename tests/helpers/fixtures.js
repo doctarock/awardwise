@@ -310,6 +310,12 @@ async function seedPayroll(owner) {
       await c.query("INSERT INTO payroll.timesheet_entries (organisation_id, id, pay_run_id, sync_run_id, raw_payload_id, raw_ref, external_employee_id, starts_at, ends_at) VALUES ($1, $2, $3, $4, $5, 'line 2', 'E1', '2026-08-05 09:00', '2026-08-05 17:00')",
         [t.org, id('timesheetEntry'), id('payRun'), ts, tsPayload]);
       await c.query("UPDATE payroll.sync_runs SET status = 'succeeded' WHERE id = ANY($1)", [[id('syncRun'), ts]]);
+      // ADR-0037: a provider connection, signed in, with a sign-in in progress. SYNTHETIC ciphertext.
+      const prov = (await c.query("INSERT INTO payroll.connections (organisation_id, provider, label) VALUES ($1, 'stand_in', 'SYNTHETIC provider') RETURNING id", [t.org])).rows[0].id;
+      const fake = Buffer.alloc(48, 1);
+      await c.query("INSERT INTO payroll.provider_tokens (organisation_id, connection_id, key_id, access_token_ciphertext) VALUES ($1, $2, '0123456789abcdef', $3)", [t.org, prov, fake]);
+      await c.query("INSERT INTO payroll.oauth_states (organisation_id, connection_id, user_id, state_hash, key_id, code_verifier_ciphertext) VALUES ($1, $2, $3, $4, '0123456789abcdef', $5)",
+        [t.org, prov, t.user, Buffer.alloc(32, t.s === 'A' ? 2 : 3), fake]);
     }, { settings: { 'app.user_id': t.user } });
   }
 }

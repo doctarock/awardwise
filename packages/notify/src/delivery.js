@@ -7,6 +7,8 @@
  *   notify.send_email        sends one notification email
  *   notify.send_email_token  mints a single-use token, stores its hash, and
  *                            emails the verification or password-reset link
+ *   notify.send_registration emails a sign-up its link, or, if the address
+ *                            already has an account, a notice saying so (ADR-0036)
  *
  * Emails go only to active accounts. Notification emails go only to verified
  * addresses; token emails go to the address being verified or reset.
@@ -25,6 +27,7 @@ export const DELIVER_JOB = 'notify.deliver';
 export const SEND_EMAIL_JOB = 'notify.send_email';
 export const SEND_EMAIL_TOKEN_JOB = 'notify.send_email_token';
 export const SEND_INVITATION_JOB = 'notify.send_invitation';
+export const SEND_REGISTRATION_JOB = 'notify.send_registration';
 /** Every notification and email job runs on this queue (WORKER_QUEUES must include it). */
 export const NOTIFY_QUEUE = 'notify';
 const EMAIL_MAX_ATTEMPTS = 8;
@@ -287,6 +290,74 @@ export function createSendInvitationHandler({ mailer, config }) {
     const result = await sendAndRecord({ pool, mailer, job, messageId: prepared.messageId, to: inv.email, subject: prepared.subject, text });
     await withNotifyRole(pool, (c) => c.query('UPDATE workforce.invitations SET sent_at = now() WHERE id = $1 AND sent_at IS NULL', [invitationId]));
     log.info('invitation sent', { invitationId });
+    return result;
+  };
+}
+
+/**
+ * A sign-up (ADR-0036). Whether the address has an account is decided here, at
+ * send time, so the API's answer never depends on it. A new address gets a
+ * link that creates the account; one that has an account gets a notice with
+ * no link. Neither email repeats the name typed in, which anyone could choose.
+ */
+export function createSendRegistrationHandler({ mailer, config }) {
+  return async ({ job, pool, log }) => {
+    const registrationId = job.payload?.registrationId;
+    const token = newSessionToken();
+    const prepared = await withNotifyRole(pool, async (c) => {
+      const r = (await c.query(
+        `SELECT id, email, sent_at, expires_at <= now() AS expired,
+                ceil(extract(epoch FROM expires_at - created_at) / 3600)::int AS hours
+           FROM identity.registrations WHERE id = $1`,
+        [registrationId],
+      )).rows[0];
+      // Gone: the account was created from another link, or it expired and was deleted.
+      if (!r) return { skipped: 'no_longer_valid' };
+      if (r.sent_at || r.expired) return { skipped: r.sent_at ? 'already_sent' : 'no_longer_valid' };
+      const account = (await c.query("SELECT id FROM identity.users WHERE email = $1 AND status <> 'closed'", [r.email])).rows[0];
+      const kind = account ? 'identity.registration_existing' : 'identity.registration';
+      const subject = account ? 'You already have an AwardWise account' : 'Finish creating your AwardWise account';
+      const existing = (await c.query('SELECT id FROM notify.email_messages WHERE registration_id = $1', [r.id])).rows[0];
+      const messageId = existing?.id ?? (await c.query(
+        `INSERT INTO notify.email_messages (user_id, to_address, kind, subject, registration_id, status)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+        [account?.id ?? null, r.email, kind, subject, r.id, mailer.enabled ? 'pending' : 'suppressed'],
+      )).rows[0].id;
+      if (!mailer.enabled) return { skipped: 'suppressed' };
+      if (!account) await c.query('UPDATE identity.registrations SET token_hash = $2 WHERE id = $1', [r.id, hashSessionToken(token)]);
+      return { messageId, to: r.email, subject, account: Boolean(account), hours: r.hours };
+    });
+    if (prepared.skipped) return prepared;
+
+    const origin = new URL(config.PUBLIC_BASE_URL).origin;
+    const text = prepared.account
+      ? [
+        'Hello,',
+        '',
+        'Someone tried to create an AwardWise account with this email address, but it already has one.',
+        '',
+        `If it was you, sign in: ${origin}/account/#/sign-in`,
+        `If you have forgotten your password, you can reset it: ${origin}/account/#/forgot-password`,
+        '',
+        'If it was not you, you can ignore this email. Nothing about your account has changed.',
+        '',
+        'AwardWise',
+      ]
+      : [
+        'Hello,',
+        '',
+        'To finish creating your AwardWise account, open this link:',
+        '',
+        `${origin}/account/#/finish-registration?token=${token}`,
+        '',
+        `The link works once and expires in ${prepared.hours} hours.`,
+        'If you did not try to create an AwardWise account, you can ignore this email: no account has been created.',
+        '',
+        'AwardWise',
+      ];
+    const result = await sendAndRecord({ pool, mailer, job, messageId: prepared.messageId, to: prepared.to, subject: prepared.subject, text: text.join('\n') });
+    await withNotifyRole(pool, (c) => c.query('UPDATE identity.registrations SET sent_at = now() WHERE id = $1 AND sent_at IS NULL', [registrationId]));
+    log.info('registration email sent', { registrationId });
     return result;
   };
 }

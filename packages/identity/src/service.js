@@ -1,5 +1,5 @@
 /**
- * Identity service: registration, authentication, sessions, password changes
+ * Identity service: registration (ADR-0036), authentication, sessions, password changes
  * and throttling.
  *
  * Functions taking `client` expect a transaction whose context
@@ -8,7 +8,9 @@
  */
 import { randomUUID } from 'node:crypto';
 import { withTransaction } from '#platform/db.js';
-import { AuthenticationError, ConflictError, ValidationError } from '#platform/errors.js';
+import { AuthenticationError, ValidationError } from '#platform/errors.js';
+import { enqueueJob } from '#platform/jobs.js';
+import { NOTIFY_QUEUE, SEND_REGISTRATION_JOB } from '#notify/delivery.js';
 import { checkPasswordPolicy, hashPassword, needsRehash, verifyAgainstDummy, verifyPassword } from './passwords.js';
 import { hashSessionToken, isWellFormedToken, newSessionToken } from './tokens.js';
 
@@ -29,30 +31,44 @@ function assertPasswordPolicy(field, password) {
   if (problems.length) throw new ValidationError('The request is invalid.', problems.map((message) => ({ field, message })));
 }
 
+/** How long a registration link works (ADR-0036). */
+export const REGISTRATION_TTL_MINUTES = 24 * 60;
+
 /**
- * Create an account. The new user's id is generated here and set as the
- * transaction's user context so the RLS insert policy (id = current user) passes.
+ * Record a sign-up (ADR-0036). No account is created and nothing here depends
+ * on whether the address already has one: the same work is done and the same
+ * answer given. The sender decides at send time whether to email a link that
+ * creates the account or a notice that the address already has one.
  */
-export async function registerUser(pool, { email, password, displayName }, { scryptN }) {
+export async function startRegistration(pool, { email, password, displayName }, { scryptN }) {
   assertPasswordPolicy('password', password);
   const id = randomUUID();
   const passwordHash = await hashPassword(password, { N: scryptN });
-  try {
-    return await withTransaction(
-      pool,
-      async (client) => {
-        const { rows } = await client.query(
-          `INSERT INTO identity.users (id, email, display_name, password_hash) VALUES ($1, $2, $3, $4) RETURNING ${USER_COLUMNS}`,
-          [id, email, displayName, passwordHash],
-        );
-        return rows[0];
-      },
-      { settings: { 'app.user_id': id } },
+  await withTransaction(pool, async (client) => {
+    await client.query(
+      `INSERT INTO identity.registrations (id, email, display_name, password_hash, expires_at)
+       VALUES ($1, $2, $3, $4, now() + make_interval(mins => $5))`,
+      [id, email, displayName, passwordHash, REGISTRATION_TTL_MINUTES],
     );
-  } catch (err) {
-    if (err.code === '23505') throw new ConflictError('An account with this email address already exists.');
-    throw err;
-  }
+    await enqueueJob(client, { type: SEND_REGISTRATION_JOB, queue: NOTIFY_QUEUE, idempotencyKey: id, payload: { registrationId: id }, maxAttempts: 8 });
+  });
+  return id;
+}
+
+/**
+ * Open a registration link: creates the account with its address verified.
+ * @returns {Promise<object|null>} the new user's row, or null if the link cannot be used
+ */
+export async function completeRegistration(pool, token) {
+  if (!isWellFormedToken(token)) return null;
+  const { rows } = await pool.query('SELECT identity.complete_registration($1) AS user_id', [hashSessionToken(token)]);
+  const userId = rows[0].user_id;
+  if (!userId) return null;
+  return withTransaction(
+    pool,
+    async (client) => (await client.query(`SELECT ${USER_COLUMNS} FROM identity.users WHERE id = $1`, [userId])).rows[0],
+    { settings: { 'app.user_id': userId } },
+  );
 }
 
 /**

@@ -5,7 +5,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appPool, ownerPool, resetTestDatabase } from '../helpers/db.js';
-import { startApi } from '../helpers/api.js';
+import { mintRegistrationToken, startApi } from '../helpers/api.js';
 import { LOGIN_LIMITS } from '../../apps/api/src/routes/identity.js';
 
 let pool;
@@ -45,7 +45,9 @@ test('a malformed forwarded address does not break signing in', async () => {
   const client = api.client();
   const headers = { 'x-forwarded-for': 'not-an-address' };
   const reg = await client.post('/api/v1/identity/register', { email: 'xff@example.test', password: 'synthetic-password-123', displayName: 'Synthetic' }, { headers });
-  assert.equal(reg.status, 201);
+  assert.equal(reg.status, 202);
+  const done = await client.post('/api/v1/identity/register/complete', { token: await mintRegistrationToken('xff@example.test') }, { headers });
+  assert.equal(done.status, 201);
   const login = await api.client().post('/api/v1/identity/login', { email: 'xff@example.test', password: 'synthetic-password-123' }, { headers });
   assert.equal(login.status, 200);
   const { rows } = await owner.query('SELECT host(ip_address) AS ip FROM identity.sessions');

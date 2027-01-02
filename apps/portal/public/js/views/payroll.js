@@ -47,24 +47,28 @@ export async function payrollView() {
   const canManage = state.can(MANAGE);
   let create = null;
   if (canManage) {
+    // Every provider is listed; those not available here cannot be chosen, and say why (ADR-0037).
+    const options = providers.providers.map((p) => h('option', { value: p.provider, disabled: p.availability !== 'available' }, p.availability === 'available' ? p.name : `${p.name} (not available yet)`));
     const form = h('form', { class: 'inline' },
-      select('Source', 'provider', providers.providers.map((p) => [p.provider, p.name])),
+      h('label', {}, 'Source', h('select', { name: 'provider' }, options)),
       field('Name', 'label', { required: true, maxlength: 100, placeholder: 'e.g. Payroll export' }),
       h('button', { type: 'submit' }, 'Connect'));
     form.addEventListener('submit', submitting(form, async (input) => {
       const c = await orgPost('/payroll/connections', input);
-      flashAfter('Connected. Import a file to bring in a pay run.');
+      flashAfter(c.provider === 'csv' ? 'Connected. Import a file to bring in a pay run.' : 'Connection added. Sign in to the provider to let AwardWise read its pay runs.');
       location.hash = link(`payroll/connections/${c.id}`);
     }));
+    const unavailable = providers.providers.filter((p) => p.availability !== 'available');
     create = section('Connect a payroll source',
-      h('p', { class: 'muted' }, 'AwardWise only reads payroll data: nothing is ever sent to your payroll system. Export a pay run as CSV from any payroll system and import it here; you map its columns once.'),
-      form);
+      h('p', { class: 'muted' }, 'AwardWise only reads payroll data: nothing is ever sent to your payroll system. Export a pay run as CSV from any payroll system and import it here, mapping its columns once, or sign in to a payroll provider so AwardWise can read its pay runs.'),
+      form,
+      unavailable.length ? h('ul', { class: 'items' }, unavailable.map((p) => h('li', {}, h('div', {}, h('strong', {}, p.name), h('div', { class: 'muted' }, p.reason))))) : null);
   }
   show(
     pageHead('Payroll'),
     section('Connections', table([
       { label: 'Name', render: (c) => h('a', { href: link(`payroll/connections/${c.id}`) }, c.label) },
-      { label: 'Source', render: (c) => (c.provider === 'csv' ? 'CSV file' : c.provider) },
+      { label: 'Source', render: (c) => (c.provider === 'csv' ? 'CSV file' : providerName(providers, c.provider)) },
       { label: 'Status', render: (c) => badge(c.status === 'active' ? 'ok' : 'muted', c.status) },
       { label: 'Last import', render: (c) => (c.lastSync ? `${fmtTime(c.lastSync.at)} · ${KIND_LABELS[c.lastSync.kind] ?? c.lastSync.kind}` : '—') },
       { label: 'Needs attention', render: (c) => attentionBadges(c) },
@@ -88,15 +92,27 @@ function payRunTable(runs) {
 
 // ---------------------------------------------------------------- one connection
 
+const providerName = (providers, key) => providers.providers.find((p) => p.provider === key)?.name ?? key;
+
 export async function connectionView(id) {
-  const [c, codes, employees, runs, payRuns] = await Promise.all([
+  const [c, codes, employees, runs, payRuns, providers] = await Promise.all([
     orgGet(`/payroll/connections/${id}`), orgGet(`/payroll/connections/${id}/pay-codes`), orgGet(`/payroll/connections/${id}/employees`),
-    orgGet(`/payroll/sync-runs?connectionId=${id}`), orgGet(`/payroll/pay-runs?connectionId=${id}`),
+    orgGet(`/payroll/sync-runs?connectionId=${id}`), orgGet(`/payroll/pay-runs?connectionId=${id}`), orgGet('/payroll/providers'),
   ]);
   const canManage = state.can(MANAGE) && c.status === 'active';
   const reload = () => connectionView(id);
+  const isProvider = c.provider !== 'csv';
+  const signIn = h('button', { type: 'button', class: c.authorisation?.signedIn ? 'secondary' : null, onclick: (e) => guarded(async () => {
+    const { url } = await orgPost(`/payroll/connections/${id}/authorise`);
+    location.assign(url);
+  }, e.currentTarget) }, c.authorisation?.signedIn ? 'Sign in again' : `Sign in to ${providerName(providers, c.provider)}`);
+  const syncNow = h('button', { type: 'button', onclick: (e) => guarded(async () => {
+    await orgPost(`/payroll/connections/${id}/sync`);
+    flash('Sync started. Refresh this page in a minute to see it.');
+  }, e.currentTarget) }, 'Sync now');
   const actions = canManage ? [
-    h('a', { class: 'button', href: link(`payroll/connections/${id}/import`) }, 'Import a file'),
+    isProvider ? (c.authorisation?.signedIn ? syncNow : null) : h('a', { class: 'button', href: link(`payroll/connections/${id}/import`) }, 'Import a file'),
+    isProvider ? signIn : null,
     inlineAction('Rename', { fields: [() => field('Name', 'label', { required: true, maxlength: 100, value: c.label })], onSubmit: async (input) => { await orgPatch(`/payroll/connections/${id}`, input); flash('Renamed.'); await reload(); } }),
     inlineAction('Disconnect', { fields: [() => h('p', { class: 'muted' }, 'Nothing more can be imported. The history and pay runs stay.')], submitLabel: 'Disconnect', onSubmit: async () => { await orgPost(`/payroll/connections/${id}/disconnect`); flashAfter('Disconnected. The history is kept.'); await reload(); } }),
   ] : [];
@@ -105,14 +121,15 @@ export async function connectionView(id) {
   show(
     pageHead(c.label, ...actions),
     section(null, facts([
-      ['Source', c.provider === 'csv' ? 'CSV file from any payroll system' : c.provider],
+      ['Source', c.provider === 'csv' ? 'CSV file from any payroll system' : providerName(providers, c.provider)],
       ['Status', badge(c.status === 'active' ? 'ok' : 'muted', c.status)],
+      isProvider ? ['Signed in', c.authorisation?.signedIn ? `${c.authorisation.providerAccount ? `${c.authorisation.providerAccount}, ` : ''}since ${fmtTime(c.authorisation.authorisedAt)}` : badge('warn', 'Not signed in to the provider yet')] : null,
       ['Connected', fmtTime(c.createdAt)],
       c.disconnectedAt ? ['Disconnected', fmtTime(c.disconnectedAt)] : null,
       ['Needs attention', attentionBadges(c).filter(Boolean).length ? attentionBadges(c) : 'Nothing'],
     ])),
     section('What this connection reads',
-      h('p', { class: 'muted' }, `Discovered ${fmtTime(c.capabilitiesDiscoveredAt)}. Read-only: nothing is written to your payroll system.`),
+      h('p', { class: 'muted' }, c.capabilitiesDiscoveredAt ? `Discovered ${fmtTime(c.capabilitiesDiscoveredAt)}. Read-only: nothing is written to your payroll system.` : 'Not known yet: the provider is asked at the first sync. Read-only: nothing is written to your payroll system.'),
       h('ul', { class: 'items' }, caps.map(([k, v]) => h('li', {}, h('div', {}, h('strong', {}, CAPABILITY_LABELS[k] ?? k.replaceAll('_', ' ')), h('div', { class: 'muted' }, v.detail)), badge(v.available ? 'ok' : 'muted', v.available ? (v.how === 'upload' ? 'by upload' : 'yes') : 'no'))))),
     payCodesSection(codes, canManage, reload),
     employeesSection(employees, canManage, reload),
@@ -123,7 +140,9 @@ export async function connectionView(id) {
       { label: 'Status', render: (r) => badge(r.status === 'succeeded' ? 'ok' : r.status === 'failed' ? 'bad' : 'warn', r.status) },
       { label: 'Rows', num: true, render: (r) => r.counts?.rows ?? '—' },
       { label: 'Pay runs', num: true, render: (r) => (r.counts?.payRuns === undefined ? '—' : `${r.counts.payRuns}${r.counts.payRunsReplaced ? ` (${r.counts.payRunsReplaced} replaced)` : ''}`) },
-      { label: 'File', render: (r) => h('a', { href: `${orgBase()}/payroll/sync-runs/${r.id}/payloads/0`, title: 'The exact file received' }, 'Download') },
+      { label: 'File', render: (r) => (r.kind === 'provider_sync'
+        ? (r.error ? h('span', { class: 'status-bad' }, r.error) : `${r.counts?.payRuns ?? 0} pay run(s) read`)
+        : h('a', { href: `${orgBase()}/payroll/sync-runs/${r.id}/payloads/0`, title: 'The exact file received' }, 'Download')) },
     ], runs, 'Nothing imported yet.')),
   );
 }

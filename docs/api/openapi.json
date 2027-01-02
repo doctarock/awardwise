@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "AwardWise API",
-    "version": "0.24.0",
+    "version": "0.26.0",
     "summary": "Australian employment awards and workplace compliance platform.",
     "description": "Versioned REST API. All successful responses use the envelope `{ \"data\": ..., \"meta\"?: ... }`; errors use `{ \"error\": { \"code\", \"message\", \"details\"?, \"requestId\" } }`. Every response carries an `x-request-id` header.\n\nAuthentication: a session cookie (`aw_session`, HttpOnly, SameSite=Lax) issued by register/login. Unsafe methods on authenticated routes require the `x-csrf-token` header (value returned by register, login and `GET /api/v1/identity/me`). Requests carrying an `Origin` header must be same-origin.\n\nTenant-scoped resources live under `/api/v1/organisations/{orgId}`. Callers who are not active members receive 404, not 403. Each operation lists the permission it needs in `x-awardwise-permission`.\n\nDates are `YYYY-MM-DD` strings. Lists that can grow without bound use cursor pagination (`limit`, `cursor`, `meta.page.nextCursor`).\n\nKnowledgebase: published legal information (`/api/v1/instruments…`) is readable by any signed-in user. Staff-only administration lives under `/api/v1/admin` (callers without a platform role receive 404). Money and percentages are decimal strings. The `x-awardwise-platform-permission` extension names the staff permission an admin operation needs."
   },
@@ -195,8 +195,8 @@
           "identity"
         ],
         "operationId": "register",
-        "summary": "Create an account and start a session",
-        "description": "Sets the session cookie. Throttled per client IP.",
+        "summary": "Sign up: email a link that creates the account",
+        "description": "No account or session is created here, and the answer is the same whether or not the address already has an account (ADR-0036). The email sent says which: a new address gets a single-use link, valid for 24 hours, that creates the account with POST /api/v1/identity/register/complete; an address with an account gets a notice with no link. Throttled per client IP and per address. Answers 503 when the server has no email set up.",
         "requestBody": {
           "required": true,
           "content": {
@@ -229,6 +229,78 @@
           }
         },
         "responses": {
+          "202": {
+            "description": "Accepted. Check the email.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "email",
+                        "linkExpiresInHours"
+                      ],
+                      "properties": {
+                        "email": {
+                          "type": "string",
+                          "format": "email"
+                        },
+                        "linkExpiresInHours": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/api/v1/identity/register/complete": {
+      "post": {
+        "tags": [
+          "identity"
+        ],
+        "operationId": "completeRegistration",
+        "summary": "Open a registration link: create the account and start a session",
+        "description": "Creates the account the link was sent for, with its address verified, and sets the session cookie. Other pending sign-ups for the address are withdrawn. A link that is unknown, expired or already used, or whose address has an account by now, answers 400. Throttled per client IP.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "token"
+                ],
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
           "201": {
             "description": "Success.",
             "content": {
@@ -249,9 +321,6 @@
           },
           "400": {
             "$ref": "#/components/responses/BadRequest"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -12136,7 +12205,7 @@
           }
         ],
         "x-awardwise-permission": "payroll.read",
-        "description": "Only connectors that are built and tested are listed. All are read-only.",
+        "description": "Only connectors that are built and tested are listed. All are read-only. Every provider is listed with availability: available, not_set_up (no API client registered on this server) or not_built (not yet tested against the provider's live system), and the reason it cannot be chosen (ADR-0037).",
         "parameters": [
           {
             "name": "orgId",
@@ -12604,7 +12673,7 @@
           }
         ],
         "x-awardwise-permission": "payroll.manage",
-        "description": "A capability the connector does not declare, or a probe that fails, is reported unavailable with the reason.",
+        "description": "A capability the connector does not declare, or a probe that fails, is reported unavailable with the reason. For a provider connection, discovery is queued with a sync (202, as POST …/sync).",
         "parameters": [
           {
             "name": "orgId",
@@ -12673,8 +12742,349 @@
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
+          },
+          "202": {
+            "description": "Queued (a provider connection).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "jobId",
+                        "queued"
+                      ],
+                      "properties": {
+                        "jobId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "queued": {
+                          "type": "boolean",
+                          "description": "false when a sync for this connection was already queued in the same minute"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           }
         }
+      }
+    },
+    "/api/v1/organisations/{orgId}/payroll/connections/{connectionId}/authorise": {
+      "post": {
+        "tags": [
+          "payroll"
+        ],
+        "operationId": "authorisePayrollConnection",
+        "summary": "Start signing in to the payroll provider (ADR-0037)",
+        "description": "Needs payroll.manage and DATA_ENCRYPTION_KEY (503 encryption_key_missing without it). Returns the provider's sign-in address, with PKCE (S256) and a state of the form <organisation id>.<random>. The state is stored only as its SHA-256, works once, for the person who started it, for 10 minutes. The provider sends the person back to /portal/?code=…&state=….",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Organisation id"
+          },
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "url"
+                      ],
+                      "properties": {
+                        "url": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organisations/{orgId}/payroll/oauth/complete": {
+      "post": {
+        "tags": [
+          "payroll"
+        ],
+        "operationId": "completePayrollSignIn",
+        "summary": "Finish signing in to the payroll provider",
+        "description": "Exchanges the code for tokens (stored encrypted, never returned), reads which of the provider's accounts was chosen, and queues the first sync. A state that is unknown, expired, used, for another organisation or started by someone else answers 400. A provider that refuses answers 502 provider_failed, with the status and the OAuth error code only.",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Organisation id"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "code",
+                  "state"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "state": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "connection": {
+                          "$ref": "#/components/schemas/PayrollConnection"
+                        },
+                        "syncQueued": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "502": {
+            "description": "The provider refused or could not be reached (provider_failed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
+      }
+    },
+    "/api/v1/organisations/{orgId}/payroll/connections/{connectionId}/sync": {
+      "post": {
+        "tags": [
+          "payroll"
+        ],
+        "operationId": "syncPayrollConnection",
+        "summary": "Queue a sync of a signed-in provider connection",
+        "description": "The worker refreshes the token if needed, asks the provider what it provides, and reads new or changed pay runs (at most 26 a sync), keeping every response as a raw payload of the sync run. The rows go through the CSV import's checks: all or nothing. 409 until signed in, or when disconnected. At most one queued sync per connection a minute.",
+        "parameters": [
+          {
+            "name": "orgId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Organisation id"
+          },
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Queued.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "data"
+                  ],
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "required": [
+                        "jobId",
+                        "queued"
+                      ],
+                      "properties": {
+                        "jobId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "queued": {
+                          "type": "boolean",
+                          "description": "false when a sync for this connection was already queued in the same minute"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "session": []
+          }
+        ]
       }
     },
     "/api/v1/organisations/{orgId}/payroll/connections/{connectionId}/imports": {
@@ -21539,6 +21949,45 @@
               },
               "status": {
                 "type": "string"
+              }
+            }
+          },
+          "authorisation": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Provider connections (ADR-0037): whether it is signed in to the provider. null for CSV.",
+            "properties": {
+              "signedIn": {
+                "type": "boolean"
+              },
+              "providerAccount": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "authorisedBy": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "authorisedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              },
+              "refreshedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
               }
             }
           }

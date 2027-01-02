@@ -20,7 +20,7 @@ of it is placeholder-only.
 | 012 ✅ | Employee portal | Dashboard, rights and entitlements, progression, evidence, disputes, report downloads | Acceptance tests; employee can't mutate employer records | 007–010 |
 | 013 🟡 | Payroll integrations | Canonical model; CSV import with mapping; first provider (read-only) after API verification; sync history; unknown pay codes flagged | Import fixtures; capability discovery tests; raw payload preservation | 009 |
 
-> **013 status (ADR-0028):** everything but the first live provider is built and tested. The provider waits for a choice of provider and an account or sandbox to verify its current API against.
+> **013 status (ADR-0028, ADR-0037):** everything but a live provider is built and tested. The employer chooses a provider from a list (product owner, 2027-01-01); signing in to a provider, encrypted tokens and read-only syncs are built and tested against a stand-in. Each provider (Employment Hero, Xero, MYOB, Deputy) waits for a sandbox and an API client to verify its current API against.
 | 014 ⏸ | Billing | Plans, versions, entitlements service, provider abstraction, checkout, webhooks (idempotent), usage limits | Webhook replay tests; employee access unaffected by employer cancellation | 002 |
 | 015 🟡 | Production readiness | Security and privacy reviews, encryption at rest for sensitive fields, data export/deletion workflows, backup/restore drill, monitoring, error reporting, CI/CD, load tests | Restore drill documented; pen-test findings resolved | all |
 

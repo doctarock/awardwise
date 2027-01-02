@@ -94,6 +94,7 @@ erDiagram
 | `identity.mfa_recovery_codes` | `id`, `user_id`, `code_hash` (SHA-256), `used_at` | Ten single-use codes. RLS: own rows |
 | `identity.auth_throttle` | `key` (kind and SHA-256 of the email or address), `window_start`, `attempts` | Shared, Postgres-backed rate limiting for sign-in, registration, reset and link redemption |
 | `identity.email_tokens` | `id`, `user_id`, `purpose` (verify/reset), `email`, `token_hash`, `expires_at`, `used_at`, `revoked_at` | |
+| `identity.registrations` | `id`, `email`, `display_name`, `password_hash` (scrypt), `token_hash`, `expires_at` (24 hours), `sent_at` | Pending sign-ups (ADR-0036, `0028_registration_links.sql`). The app inserts only; the notify role reads the address and dates and mints the token; `identity.complete_registration` (SECURITY DEFINER) creates the account. Deleted a day after expiry |
 
 > **Built in Milestone 015 (ADR-0033), `0024_retention.sql`:** `platform.apply_retention()` (SECURITY DEFINER, periods fixed in it) deletes ended sessions, expired email links and sent-email records after 90 days, throttle counters after a day, finished jobs and delivered outbox events after 30 days, and shortens audit addresses after 90 days. The worker runs it every 6 hours. Employee, employment and pay records and `audit.row_changes` are not touched.
 
@@ -274,7 +275,7 @@ Deferred from the outline above: `workforce.employment_terms` (needs confirmed c
 notify.notifications    user_id, kind, title, body, link (same-origin path only), source_event_id, created_at, read_at
                         UNIQUE (user_id, source_event_id, kind): fan-out is idempotent
 notify.preferences      (user_id, kind) PK, email: per-kind email choice; no row means the kind's default
-notify.email_messages   delivery log: user_id, to_address, kind, subject, notification_id | email_token_id,
+notify.email_messages   delivery log: user_id, to_address, kind, subject, notification_id | email_token_id | invitation_id | registration_id,
                         status (pending/sent/failed/suppressed), attempts, last_error, sent_at. No bodies
 identity.email_tokens   user_id, purpose (verify_email/reset_password), email, token_hash (SHA-256, minted by the
                         sender at send time), expires_at (≤ 7 days), sent_at, used_at, revoked_at
@@ -317,7 +318,7 @@ instead of in separate `validations` and `change_sets` tables as first proposed.
   refs), `compliance.remediations`.
 * `progression.assessments`, `progression.requirement_status`
   (satisfied/unsatisfied/unknown per requirement, evidence refs).
-> **Built in Milestone 013 (ADR-0028), `0019_payroll.sql`:** `payroll.connections` (with discovered capabilities and saved column mappings), `payroll.sync_runs` (history), `payroll.raw_payloads` (exact bytes, hashed by the database, immutable; since `0025` encrypted by the application in `body_ciphertext` with `key_id`, the hash and size supplied by the application, ADR-0034), `payroll.pay_codes` (category NULL = unmapped, `excluded`, mapped by a person), `payroll.employee_matches`, `payroll.pay_runs` (pointers to the current lines and timesheets sync runs), `payroll.pay_lines` and `payroll.timesheet_entries` (immutable, each citing its payload and line). Mapping status is the pay code's, not stored per line. The original outline follows.
+> **Built in Milestone 013 (ADR-0028), `0019_payroll.sql`:** `payroll.connections` (with discovered capabilities and saved column mappings), `payroll.sync_runs` (history), `payroll.raw_payloads` (exact bytes, hashed by the database, immutable; since `0025` encrypted by the application in `body_ciphertext` with `key_id`, the hash and size supplied by the application, ADR-0034), `payroll.pay_codes` (category NULL = unmapped, `excluded`, mapped by a person), `payroll.employee_matches`, `payroll.pay_runs` (pointers to the current lines and timesheets sync runs), `payroll.pay_lines` and `payroll.timesheet_entries` (immutable, each citing its payload and line). Mapping status is the pay code's, not stored per line. Since `0029` (ADR-0037): `payroll.provider_tokens` (one per provider connection; access and refresh tokens encrypted by the application, who signed in and when stamped by the database; no row history; never returned) and `payroll.oauth_states` (a sign-in in progress: the state's hash, the PKCE verifier encrypted, 10 minutes, visible only to the person who started it); the connection's provider is any lower-case key, checked by the application against its list. The original outline follows.
 
 * `payroll.connections`, `payroll.sync_runs`, `payroll.raw_imports`
   (verbatim payloads), canonical `payroll.pay_runs`, `payroll.pay_items`

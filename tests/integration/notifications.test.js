@@ -61,10 +61,19 @@ async function mailTo(address) {
 const tokenIn = (text) => /[?&]token=([A-Za-z0-9_-]{43})(?:\s|$)/.exec(text)?.[1] ?? null;
 const sha256 = (s) => createHash('sha256').update(s).digest();
 
-async function signUp(label) {
+/**
+ * A new account. Signing up verifies the address (ADR-0036); `unverified`
+ * gives an account like those made before that, which asks for a
+ * verification link.
+ */
+async function signUp(label, { unverified = false } = {}) {
   const client = api.client();
   const email = uniqueEmail(label);
   const user = await client.register(email, `Synthetic ${label}`);
+  if (unverified) {
+    await owner.query('UPDATE identity.users SET email_verified_at = NULL WHERE id = $1', [user.id]);
+    assert.equal((await client.post('/api/v1/identity/email-verification')).status, 202);
+  }
   return { client, user, email };
 }
 
@@ -85,8 +94,8 @@ after(async () => {
 });
 
 describe('email verification', () => {
-  test('registration emails a single-use link; only the hash of its token is stored, nowhere else', async () => {
-    const { client, user, email } = await signUp('verify');
+  test('asking emails a single-use link; only the hash of its token is stored, nowhere else', async () => {
+    const { client, user, email } = await signUp('verify', { unverified: true });
     const [row] = await q("SELECT id, token_hash, sent_at, expires_at - created_at AS ttl FROM identity.email_tokens WHERE user_id = $1 AND purpose = 'verify_email'", [user.id]);
     assert.equal(row.token_hash, null, 'no token until the sender mints it');
     assert.equal((await q("SELECT queue FROM platform.jobs WHERE job_type = 'notify.send_email_token' AND payload->>'tokenId' = $1", [row.id]))[0].queue, 'notify');
@@ -123,7 +132,7 @@ describe('email verification', () => {
   });
 
   test('asking again withdraws the earlier link; malformed, expired and unknown tokens fail alike', async () => {
-    const { client, user, email } = await signUp('resend');
+    const { client, user, email } = await signUp('resend', { unverified: true });
     await runWorker();
     const first = tokenIn((await mailTo(email))[0].text);
     assert.equal((await client.post('/api/v1/identity/email-verification')).status, 202);
@@ -142,12 +151,94 @@ describe('email verification', () => {
   });
 
   test('a link stops working if the account address no longer matches', async () => {
-    const { user, email } = await signUp('moved');
+    const { user, email } = await signUp('moved', { unverified: true });
     await runWorker();
     const token = tokenIn((await mailTo(email))[0].text);
     await owner.query('UPDATE identity.users SET email = $2 WHERE id = $1', [user.id, uniqueEmail('moved-new')]);
     assert.equal((await api.client().post('/api/v1/identity/email-verification/confirm', { token })).status, 400);
     assert.equal((await q('SELECT email_verified_at FROM identity.users WHERE id = $1', [user.id]))[0].email_verified_at, null);
+  });
+});
+
+describe('registration emails (ADR-0036)', () => {
+  // Sign-ups from one address are limited (20 an hour); this suite makes many.
+  after(() => owner.query('DELETE FROM identity.auth_throttle'));
+  const PASSWORD = 'synthetic-password-123';
+  const signUpRequest = (email, password = PASSWORD) => api.client().post('/api/v1/identity/register', { email, password, displayName: '<b>Spam me</b> https://evil.example' });
+
+  test('a new address gets a link that creates the account; only the hash of its token is stored', async () => {
+    const email = uniqueEmail('newcomer');
+    assert.equal((await signUpRequest(email)).status, 202);
+    await runWorker();
+    const mail = await mailTo(email);
+    assert.equal(mail.length, 1);
+    assert.equal(mail[0].subject, 'Finish creating your AwardWise account');
+    assert.match(mail[0].text, /https:\/\/app\.example\.test\/account\/#\/finish-registration\?token=/);
+    assert.match(mail[0].text, /expires in 24 hours/);
+    assert.ok(!mail[0].text.includes('Spam me') && !mail[0].text.includes('evil.example'), 'the name typed in is not repeated');
+    const token = tokenIn(mail[0].text);
+    const [r] = await q('SELECT id, token_hash, sent_at FROM identity.registrations WHERE email = $1', [email]);
+    assert.deepEqual(r.token_hash, sha256(token));
+    assert.ok(r.sent_at);
+    const [log] = await q('SELECT kind, status, user_id FROM notify.email_messages WHERE registration_id = $1', [r.id]);
+    assert.deepEqual(log, { kind: 'identity.registration', status: 'sent', user_id: null });
+    const dump = JSON.stringify(await q(`SELECT
+      (SELECT json_agg(j) FROM platform.jobs j) AS jobs, (SELECT json_agg(m) FROM notify.email_messages m) AS messages,
+      (SELECT json_agg(a) FROM audit.events a) AS audit`));
+    assert.ok(!dump.includes(token));
+
+    const c = api.client();
+    const done = await c.post('/api/v1/identity/register/complete', { token });
+    assert.equal(done.status, 201);
+    assert.equal((await c.get('/api/v1/identity/me')).body.data.user.emailVerified, true);
+    assert.equal((await q('SELECT registration_id FROM notify.email_messages WHERE id = (SELECT id FROM notify.email_messages WHERE to_address = $1)', [email]))[0].registration_id, null, 'the log outlives the registration');
+  });
+
+  test('an address with an account gets a notice with no link, and the account is unchanged', async () => {
+    const { user, email } = await signUp('existing');
+    const before = (await q('SELECT password_hash, display_name FROM identity.users WHERE id = $1', [user.id]))[0];
+    assert.equal((await signUpRequest(email, 'another-password-456')).status, 202);
+    await runWorker();
+    const mail = await mailTo(email);
+    assert.equal(mail.length, 1);
+    assert.equal(mail[0].subject, 'You already have an AwardWise account');
+    assert.match(mail[0].text, /https:\/\/app\.example\.test\/account\/#\/sign-in/);
+    assert.match(mail[0].text, /https:\/\/app\.example\.test\/account\/#\/forgot-password/);
+    assert.equal(tokenIn(mail[0].text), null, 'no link to follow');
+    assert.ok(!mail[0].text.includes('Spam me'));
+    const [r] = await q('SELECT id, token_hash, sent_at FROM identity.registrations WHERE email = $1', [email]);
+    assert.equal(r.token_hash, null, 'no token was minted');
+    assert.ok(r.sent_at);
+    const [log] = await q('SELECT kind, status, user_id FROM notify.email_messages WHERE registration_id = $1', [r.id]);
+    assert.deepEqual(log, { kind: 'identity.registration_existing', status: 'sent', user_id: user.id });
+    assert.deepEqual((await q('SELECT password_hash, display_name FROM identity.users WHERE id = $1', [user.id]))[0], before);
+  });
+
+  test('with mail disabled, no registration link is minted and the email is recorded as suppressed', async () => {
+    const email = uniqueEmail('quiet');
+    await signUpRequest(email);
+    await runWorker(makeWorker([createNotifyModule({ config: api.config, mailer: createMailer({ ...api.config, MAIL_DRIVER: 'disabled' }) })], 'no-mail-reg'));
+    const [r] = await q('SELECT id, token_hash, sent_at FROM identity.registrations WHERE email = $1', [email]);
+    assert.deepEqual([r.token_hash, r.sent_at], [null, null]);
+    assert.equal((await q('SELECT status FROM notify.email_messages WHERE registration_id = $1', [r.id]))[0].status, 'suppressed');
+  });
+
+  test('the app role cannot read pending registrations, mint a link, or create an account directly', async () => {
+    const email = uniqueEmail('direct');
+    await signUpRequest(email);
+    const c = await pool.connect();
+    try {
+      for (const sql of [
+        'SELECT email FROM identity.registrations',
+        "UPDATE identity.registrations SET token_hash = '\\x00'",
+        'DELETE FROM identity.registrations',
+        `INSERT INTO identity.users (id, email, display_name, password_hash) VALUES (gen_random_uuid(), '${uniqueEmail('x')}', 'X', 'scrypt$x')`,
+      ]) {
+        await assert.rejects(c.query(sql), /permission denied/, sql);
+      }
+    } finally {
+      c.release();
+    }
   });
 });
 
@@ -191,7 +282,7 @@ describe('password reset', () => {
   });
 
   test('a verification token cannot reset a password, and a reset token cannot verify', async () => {
-    const { email } = await signUp('cross');
+    const { email } = await signUp('cross', { unverified: true });
     await runWorker();
     const verifyToken = tokenIn((await mailTo(email))[0].text);
     const anon = api.client();
@@ -278,7 +369,7 @@ describe('delivery', () => {
   async function staff(label, { verified = true, role = 'kb_editor' } = {}) {
     const p = await signUp(label);
     await owner.query('INSERT INTO identity.platform_admins (user_id, role) VALUES ($1, $2)', [p.user.id, role]);
-    if (verified) await owner.query('UPDATE identity.users SET email_verified_at = now() WHERE id = $1', [p.user.id]);
+    if (!verified) await owner.query('UPDATE identity.users SET email_verified_at = NULL WHERE id = $1', [p.user.id]);
     return p;
   }
 
@@ -362,7 +453,7 @@ describe('delivery', () => {
 
   test('with mail disabled, a link is never minted and the delivery is recorded as suppressed', async () => {
     const disabledWorker = makeWorker([createNotifyModule({ config: api.config, mailer: createMailer({ ...api.config, MAIL_DRIVER: 'disabled' }) })], 'no-mail');
-    const { user } = await signUp('nomail');
+    const { user } = await signUp('nomail', { unverified: true });
     await runWorker(disabledWorker);
     const [t] = await q("SELECT id, token_hash, sent_at FROM identity.email_tokens WHERE user_id = $1", [user.id]);
     assert.deepEqual([t.token_hash, t.sent_at], [null, null]);

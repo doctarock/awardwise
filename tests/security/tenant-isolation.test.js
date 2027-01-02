@@ -23,6 +23,8 @@ const DELETE_ALLOWED = {
   'kb.cross_references': 'draft content replacement; trigger blocks deletes outside drafts',
   'kb.definitions': 'draft content replacement; trigger blocks deletes outside drafts',
   'kb.pay_components': 'draft content replacement; trigger blocks deletes outside drafts',
+  'payroll.oauth_states': 'a provider sign-in state is used by deleting it, and withdrawn on disconnect; own rows only (RLS), ADR-0037',
+  'payroll.provider_tokens': 'disconnecting deletes a connection\'s provider tokens at once, ADR-0037',
 };
 
 /** Tables deliberately without RLS, with the reason. Changing this list needs review. */
@@ -40,6 +42,7 @@ const SECURITY_DEFINER_ALLOWLIST = [
   'identity.account_closure_organisations',
   'identity.account_name_is_kept',
   'identity.close_account',
+  'identity.complete_registration', // ADR-0036: the registration link creates the account
   'identity.current_password_hash',
   'identity.find_user_id_by_email',
   'identity.get_login_candidate',

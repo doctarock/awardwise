@@ -64,6 +64,12 @@ The connector now follows paging when a response carries `_meta`, and logs each 
 No integration will be described as available until it is implemented and
 tested against the provider's current API.
 
+The employer chooses a provider from a list (ADR-0037). Sign-in (OAuth 2.0 with PKCE),
+encrypted tokens and read-only syncs are shared by all of them; each provider needs
+its own adapter, written and tested against its sandbox, and an API client registered
+with the redirect address `https://<host>/portal/`. Until then the list shows it as
+not available yet.
+
 | Provider | Datasets of interest | What must be verified | Status |
 |---|---|---|---|
 | Xero (Payroll AU) | Employees, pay runs, payslips, earnings rates, timesheets, leave | Current AU payroll API scope and OAuth 2.0 scopes, app certification/partner requirements, rate limits | 🔍 013 |

@@ -9,7 +9,7 @@
 export const RETENTION_TASK = 'platform.retention';
 export const RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
-const COUNTS = ['sessions', 'emailMessages', 'emailTokens', 'throttleCounters', 'jobs', 'outboxEvents', 'auditAddressesShortened'];
+const COUNTS = ['sessions', 'emailMessages', 'emailTokens', 'registrations', 'throttleCounters', 'jobs', 'outboxEvents', 'auditAddressesShortened'];
 
 /**
  * Run sweeps until nothing is left or `maxBatches` is reached. Each batch is

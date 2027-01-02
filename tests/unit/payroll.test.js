@@ -149,9 +149,9 @@ describe('timesheets', () => {
 });
 
 describe('connectors and capability discovery', () => {
-  test('the catalogue lists only connectors that exist, all read-only, with every capability stated', () => {
+  test('the catalogue lists every connector and provider, all read-only, and only those built can be used', () => {
     const list = catalogue();
-    assert.deepEqual(list.map((c) => c.provider), ['csv']);
+    assert.deepEqual(list.map((c) => [c.provider, c.availability]), [['csv', 'available'], ['employment_hero', 'not_built'], ['xero', 'not_built'], ['myob', 'not_built'], ['deputy', 'not_built']]);
     for (const c of list) {
       assert.equal(c.readOnly, true);
       assert.deepEqual(c.capabilities.map((x) => x.key), CAPABILITIES);

@@ -166,7 +166,8 @@ describe('payroll: read-only import, mapping and assessment', () => {
 
   test('the connector catalogue says what each connector reads and how; roles decide who may connect', async () => {
     const cat = (await people.hr.client.get(`${PR()}/providers`)).body.data;
-    assert.deepEqual(cat.providers.map((p) => [p.provider, p.readOnly]), [['csv', true]]);
+    assert.deepEqual(cat.providers.map((p) => [p.provider, p.readOnly, p.availability]),
+      [['csv', true, 'available'], ['employment_hero', true, 'not_built'], ['xero', true, 'not_built'], ['myob', true, 'not_built'], ['deputy', true, 'not_built']]);
     assert.deepEqual(cat.importKinds.pay_lines.filter((f) => f.required).map((f) => f.field), ['employeeId', 'payCode', 'amount']);
     assert.ok(cat.mappingCategories.includes('excluded'));
     assert.equal((await people.hr.client.post(`${PR()}/connections`, { provider: 'csv', label: 'x' })).status, 403, 'HR reads payroll but does not connect it');

@@ -144,6 +144,21 @@ test('email links go 90 days after they expired, with their email record', async
   assert.equal(await exists('notify.email_messages', recentMsg), true);
 });
 
+test('pending registrations go a day after they expire; current ones stay (ADR-0036)', async () => {
+  const add = (label, expiredDaysAgo) => owner.query(
+    `INSERT INTO identity.registrations (id, email, display_name, password_hash, created_at, expires_at, sent_at)
+     VALUES (gen_random_uuid(), $1, 'Synthetic', 'scrypt$synthetic', ${ago(expiredDaysAgo)} - interval '1 day', ${ago(expiredDaysAgo)}, ${ago(expiredDaysAgo)} - interval '1 day')`,
+    [`${label}@example.test`],
+  );
+  await add('long-gone', 3);
+  await add('just-expired', 0.5);
+  await owner.query(`INSERT INTO identity.registrations (id, email, display_name, password_hash, expires_at)
+    VALUES (gen_random_uuid(), 'pending@example.test', 'Synthetic', 'scrypt$synthetic', now() + interval '1 day')`);
+  const result = await applyRetention(pool);
+  assert.equal(result.registrations, 1);
+  assert.deepEqual((await owner.query('SELECT email FROM identity.registrations ORDER BY email')).rows.map((r) => r.email), ['just-expired@example.test', 'pending@example.test']);
+});
+
 test('throttle counters go a day after their window', async () => {
   await owner.query(`INSERT INTO identity.auth_throttle (key, window_start, attempts) VALUES ('old', now() - interval '25 hours', 3), ('current', now() - interval '10 minutes', 3)`);
   const result = await applyRetention(pool);
